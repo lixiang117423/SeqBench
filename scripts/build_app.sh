@@ -235,7 +235,7 @@ chmod u+w,a+x "${ENGINES_BIN}/muscle" "${ENGINES_BIN}/FastTree" "${ENGINES_BIN}/
 # 2. 复制并便携化 MAFFT 主脚本与 libexec 全部助手程序
 cp -Lf "${BREW_PREFIX}/bin/mafft" "${ENGINES_BIN}/mafft"
 chmod u+w,a+x "${ENGINES_BIN}/mafft"
-perl -i -pe 's|^(\s*)prefix=(/opt/homebrew|/usr/local)/.*$|$1prefix="\$(cd "\$(dirname "\$0")/../libexec/mafft" && pwd)"|' "${ENGINES_BIN}/mafft"
+perl -i -pe 's#^(\s*)prefix=(/opt/homebrew|/usr/local)/.*$#$1prefix="\$(cd "\$(dirname "\$0")/../libexec/mafft" && pwd)"#' "${ENGINES_BIN}/mafft"
 cp -Lf "${BREW_PREFIX}/opt/mafft/libexec/mafft"/* "${ENGINES_MAFFT_LIBEXEC}/"
 chmod u+w,a+x "${ENGINES_MAFFT_LIBEXEC}"/*
 

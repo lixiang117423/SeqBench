@@ -35,71 +35,73 @@ struct ContentView: View {
                 }
             }
             .animation(.easeOut(duration: 0.18), value: viewModel.isRunningJob)
-        }
-        .inspector(isPresented: $viewModel.showFileSidebar) {
-            SidebarView(viewModel: viewModel)
-                .inspectorColumnWidth(min: 225, ideal: 260, max: 360)
-        }
-        .seqTransparentWindowToolbar()
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    viewModel.openFilesPanel()
-                } label: {
-                    Label(viewModel.t("打开", "Open"), systemImage: "folder")
-                }
-                .help(viewModel.t("打开 FASTA、GenBank 或 Newick 文件 (⌘O)", "Open FASTA, GenBank, or Newick files (⌘O)"))
+            .inspector(isPresented: $viewModel.showFileSidebar) {
+                SidebarView(viewModel: viewModel)
+                    .inspectorColumnWidth(min: 225, ideal: 260, max: 360)
+            }
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button {
+                        viewModel.openFilesPanel()
+                    } label: {
+                        Label(viewModel.t("打开", "Open"), systemImage: "folder")
+                    }
+                    .help(viewModel.t("打开 FASTA、GenBank 或 Newick 文件 (⌘O)", "Open FASTA, GenBank, or Newick files (⌘O)"))
 
-                Button {
-                    viewModel.showPasteSheet = true
-                } label: {
-                    Label(viewModel.t("粘贴", "Paste"), systemImage: "doc.on.clipboard")
-                }
-                .help(viewModel.t("粘贴 FASTA 或原始序列 (⌘⇧V)", "Paste FASTA or raw sequences (⌘⇧V)"))
+                    Button {
+                        viewModel.showPasteSheet = true
+                    } label: {
+                        Label(viewModel.t("粘贴", "Paste"), systemImage: "doc.on.clipboard")
+                    }
+                    .help(viewModel.t("粘贴 FASTA 或原始序列 (⌘⇧V)", "Paste FASTA or raw sequences (⌘⇧V)"))
 
-                Button {
-                    viewModel.openAlignmentDialog()
-                } label: {
-                    Label(viewModel.t("比对", "Align"), systemImage: "text.alignleft")
-                }
-                .disabled(viewModel.sequences.count < 2 || viewModel.isRunningJob)
-                .help(viewModel.t("运行多序列比对 (⌘⇧A)", "Run Multiple Sequence Alignment (⌘⇧A)"))
+                    Button {
+                        viewModel.openAlignmentDialog()
+                    } label: {
+                        Label(viewModel.t("比对", "Align"), systemImage: "text.alignleft")
+                    }
+                    .disabled(viewModel.sequences.count < 2 || viewModel.isRunningJob)
+                    .help(viewModel.t("运行多序列比对 (⌘⇧A)", "Run Multiple Sequence Alignment (⌘⇧A)"))
 
-                Button {
-                    viewModel.openTreeDialog()
-                } label: {
-                    Label(viewModel.t("建树", "Tree"), systemImage: "point.3.connected.trianglepath.dotted")
-                }
-                .disabled(viewModel.alignments.isEmpty || viewModel.isRunningJob)
-                .help(viewModel.t("构建系统发育树 (⌘⇧T)", "Build Phylogenetic Tree (⌘⇧T)"))
+                    Button {
+                        viewModel.openTreeDialog()
+                    } label: {
+                        Label(viewModel.t("建树", "Tree"), systemImage: "point.3.connected.trianglepath.dotted")
+                    }
+                    .disabled(viewModel.alignments.isEmpty || viewModel.isRunningJob)
+                    .help(viewModel.t("构建系统发育树 (⌘⇧T)", "Build Phylogenetic Tree (⌘⇧T)"))
 
-                Menu {
-                    ForEach(AppLanguage.allCases) { lang in
-                        Button {
-                            viewModel.language = lang
-                        } label: {
-                            if viewModel.language == lang {
-                                Text("✓ \(lang.displayName)")
-                            } else {
-                                Text(lang.displayName)
+                    Menu {
+                        ForEach(AppLanguage.allCases) { lang in
+                            Button {
+                                viewModel.language = lang
+                            } label: {
+                                if viewModel.language == lang {
+                                    Text("✓ \(lang.displayName)")
+                                } else {
+                                    Text(lang.displayName)
+                                }
                             }
                         }
+                    } label: {
+                        Label(viewModel.language.shortCode, systemImage: "globe")
                     }
-                } label: {
-                    Label(viewModel.language.shortCode, systemImage: "globe")
+                    .help(viewModel.t("切换界面语言 (简体中文 / English)", "Switch Interface Language (简体中文 / English)"))
                 }
-                .help(viewModel.t("切换界面语言 (简体中文 / English)", "Switch Interface Language (简体中文 / English)"))
 
-                Button {
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        viewModel.showFileSidebar.toggle()
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            viewModel.showFileSidebar.toggle()
+                        }
+                    } label: {
+                        Label(viewModel.t("文件栏", "Files"), systemImage: "sidebar.right")
                     }
-                } label: {
-                    Label(viewModel.t("文件栏", "Files"), systemImage: "sidebar.right")
+                    .help(viewModel.t("显示 / 隐藏右侧文件栏 (⌘⌥S)", "Toggle Right File Sidebar (⌘⌥S)"))
                 }
-                .help(viewModel.t("显示 / 隐藏右侧文件栏 (⌘⌥S)", "Toggle Right File Sidebar (⌘⌥S)"))
             }
         }
+        .seqTransparentWindowToolbar()
         .sheet(isPresented: $viewModel.showPasteSheet) {
             PasteFastaSheet(viewModel: viewModel)
         }

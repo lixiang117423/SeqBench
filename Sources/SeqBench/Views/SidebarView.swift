@@ -143,6 +143,26 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(viewModel.t("文件与工作区", "Files & Workspaces"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        viewModel.showFileSidebar = false
+                    }
+                } label: {
+                    Image(systemName: "sidebar.right")
+                        .font(.system(size: 13.5, weight: .medium))
+                }
+                .buttonStyle(.borderless)
+                .help(viewModel.t("折叠右侧文件栏 (⌘⌥S)", "Collapse Right File Sidebar (⌘⌥S)"))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack(spacing: 8) {
                 Button {

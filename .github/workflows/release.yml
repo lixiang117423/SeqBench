@@ -137,11 +137,13 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Generate SHA-256 checksums
+      - name: Flatten release assets & generate SHA-256 checksums
         shell: bash
         run: |
           set -euo pipefail
-          cd release-assets
+          mkdir -p release-flat
+          find release-assets -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' \) -exec cp -v {} release-flat/ \;
+          cd release-flat
           sha256sum * > SHA256SUMS.txt
           ls -lh
           cat SHA256SUMS.txt
@@ -152,4 +154,4 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
           name: SeqBench ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
           generate_release_notes: true
-          files: release-assets/*
+          files: release-flat/*

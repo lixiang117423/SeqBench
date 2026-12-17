@@ -1,0 +1,17 @@
+.build/
+build/
+.DS_Store
+.swiftpm/
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+
+# Windows / Node / Vite / Tauri build artifacts
+windows/node_modules/
+windows/**/node_modules/
+windows/apps/web/dist/
+windows/apps/desktop/src-tauri/target/
+windows/apps/desktop/src-tauri/gen/
+windows/apps/desktop/src-tauri/resources/engines/bin/
+*.dmg
+*.app/

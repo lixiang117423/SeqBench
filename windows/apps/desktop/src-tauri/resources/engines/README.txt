@@ -1,0 +1,1 @@
+Run `windows/scripts/fetch-win-engines.ps1` on Windows before `tauri build` to stage standalone Windows x64 binaries (MAFFT, MUSCLE 5, Clustal Omega, FastTree, IQ-TREE 3, Kalign, RAxML-NG) into `resources/engines/bin/`.

@@ -1,0 +1,25 @@
+{
+  "name": "seqbench-windows",
+  "version": "0.5.4",
+  "private": true,
+  "type": "module",
+  "description": "SeqBench Windows Desktop Edition (Tauri v2 + React 19 + TypeScript, modeled on pStash)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "dev:web": "npm run dev --workspace=@seqbench/web",
+    "build:web": "npm run build --workspace=@seqbench/web",
+    "build": "npm run build:web",
+    "tauri:dev": "npm run tauri --workspace=@seqbench/desktop -- dev",
+    "tauri:build": "npm run tauri --workspace=@seqbench/desktop -- build --bundles nsis,msi"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3"
+  }
+}

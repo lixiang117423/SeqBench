@@ -1,0 +1,155 @@
+name: Build & Release SeqBench (macOS + Windows)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (e.g. v0.5.4)"
+        required: false
+        default: "v0.5.4"
+      publish_release:
+        description: "Publish installers to GitHub Releases"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Windows x64 (.exe NSIS + .msi)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows/apps/desktop/src-tauri -> target
+
+      - name: Install dependencies & verify core
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+
+      - name: Stage Windows x64 engines
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/fetch-win-engines.ps1
+
+      - name: Build Windows NSIS (.exe) & MSI installers
+        run: npm run tauri:build
+
+      - name: Upload Windows installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: SeqBench-Windows-x64
+          if-no-files-found: error
+          path: |
+            windows/apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+            windows/apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+
+  build-macos:
+    name: macOS arm64 (.dmg)
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        shell: bash
+        run: |
+          RAW_TAG="${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag || 'v0.5.4' }}"
+          APP_VERSION="${RAW_TAG#v}"
+          if [ -z "${APP_VERSION}" ]; then
+            APP_VERSION="0.5.4"
+          fi
+          echo "APP_VERSION=${APP_VERSION}" >> "${GITHUB_ENV}"
+          echo "Resolved macOS version: ${APP_VERSION}"
+
+      - name: Install Homebrew bioinformatics engines
+        shell: bash
+        run: |
+          brew tap brewsci/bio
+          brew trust brewsci/bio 2>/dev/null || true
+          brew install libomp argtable mafft iqtree3 brewsci/bio/muscle brewsci/bio/fasttree brewsci/bio/clustal-omega
+
+      - name: Run Swift unit & integration tests
+        shell: bash
+        run: swift test
+
+      - name: Build SeqBench.app & DMG installer
+        shell: bash
+        run: VERSION="${APP_VERSION}" bash scripts/build_dmg.sh
+
+      - name: Smoke-test all 7 bundled engines under stripped environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN="build/SeqBench.app/Contents/Resources/Engines/bin"
+          echo "== Checking bundled engines in ${BIN} =="
+          env -i PATH=/usr/bin:/bin "${BIN}/mafft" --version 2>&1 | head -n 2
+          env -i PATH=/usr/bin:/bin "${BIN}/muscle" -version 2>&1 | head -n 2
+          env -i PATH=/usr/bin:/bin "${BIN}/clustalo" --version 2>&1 | head -n 2
+          env -i PATH=/usr/bin:/bin "${BIN}/kalign" --version 2>&1 | head -n 2
+          env -i PATH=/usr/bin:/bin "${BIN}/iqtree3" --version 2>&1 | head -n 2
+          env -i PATH=/usr/bin:/bin "${BIN}/raxml-ng" --version 2>&1 | head -n 2
+          FT_OUT="$(env -i PATH=/usr/bin:/bin "${BIN}/FastTree" -help 2>&1 || true)"
+          echo "${FT_OUT}" | head -n 2
+          echo "${FT_OUT}" | grep -qi "FastTree"
+
+      - name: Upload macOS DMG installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: SeqBench-macOS-arm64
+          if-no-files-found: error
+          path: build/SeqBench-*.dmg
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          ls -lh
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+          name: SeqBench ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+          generate_release_notes: true
+          files: release-assets/*

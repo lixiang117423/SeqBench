@@ -1,5 +1,7 @@
 # SeqBench
 
+English | [简体中文](README_zh.md)
+
 Native macOS (Swift + SwiftUI + AppKit/CoreGraphics) sequence analysis workbench covering five core daily molecular biology workflows:
 
 1. **Sequence Viewer**: FASTA / GenBank import, 1-based ruler, GC%, interactive range selection, IUPAC motif & coordinate search, GenBank feature track.

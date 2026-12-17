@@ -46,6 +46,8 @@ public final class AppViewModel: ObservableObject {
     private var activeAlignmentRunner: AlignmentRunner?
     private var activeTreeRunner: TreeRunner?
     private var activeTask: Task<Void, Never>?
+    /// 已打开文件的规范路径 → 对应侧边栏对象（防止同一文件被重复导入展示多次）
+    private var openedFileSelections: [String: SidebarSelection] = [:]
 
     public init() {
         let paths = ToolPaths.loadSavedOrDetect()
@@ -133,12 +135,57 @@ public final class AppViewModel: ObservableObject {
         showPasteSheet = true
     }
 
+    private func canonicalFileKey(_ url: URL) -> String {
+        url.standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
+    private func selectionExists(_ sel: SidebarSelection) -> Bool {
+        switch sel {
+        case .welcome:
+            return false
+        case .sequence(let id):
+            return sequence(for: id) != nil
+        case .alignment(let id):
+            return alignment(for: id) != nil
+        case .tree(let id):
+            return tree(for: id) != nil
+        }
+    }
+
     public func importFiles(_ urls: [URL]) {
-        var importedSeqs: [SequenceRecord] = []
-        var importedTrees: [TreeResult] = []
-        var workspaceName = "MultiSeq_\(alignments.count + 1)"
+        // 先按规范路径去重，并分离“已打开”与“新打开”文件
+        var seenKeys: Set<String> = []
+        var alreadyOpenSelections: [SidebarSelection] = []
+        var newURLs: [(key: String, url: URL)] = []
 
         for url in urls {
+            let key = canonicalFileKey(url)
+            guard seenKeys.insert(key).inserted else { continue }
+            if let existing = openedFileSelections[key], selectionExists(existing) {
+                alreadyOpenSelections.append(existing)
+            } else {
+                openedFileSelections.removeValue(forKey: key)
+                newURLs.append((key: key, url: url))
+            }
+        }
+
+        if newURLs.isEmpty {
+            if let existing = alreadyOpenSelections.last {
+                if case .alignment = existing {
+                    activeAlignmentTab = .editor
+                }
+                selection = existing
+            }
+            return
+        }
+
+        var importedSeqs: [SequenceRecord] = []
+        var importedSeqFileKeys: [String] = []
+        var importedTrees: [(key: String, tree: TreeResult)] = []
+        var workspaceName = "MultiSeq_\(alignments.count + 1)"
+
+        for item in newURLs {
+            let url = item.url
             let ext = url.pathExtension.lowercased()
             if ext == "nwk" || ext == "newick" || ext == "tree" || ext == "treefile" {
                 do {
@@ -151,7 +198,7 @@ public final class AppViewModel: ObservableObject {
                         originalRoot: root,
                         newick: text
                     )
-                    importedTrees.append(tree)
+                    importedTrees.append((key: item.key, tree: tree))
                 } catch {
                     presentError("Failed to parse Newick file \(url.lastPathComponent): \(error.localizedDescription)")
                 }
@@ -163,6 +210,7 @@ public final class AppViewModel: ObservableObject {
                             workspaceName = url.deletingPathExtension().lastPathComponent
                         }
                         importedSeqs.append(contentsOf: recs)
+                        importedSeqFileKeys.append(item.key)
                     }
                 } catch {
                     presentError("Failed to import \(url.lastPathComponent): \(error.localizedDescription)")
@@ -176,14 +224,25 @@ public final class AppViewModel: ObservableObject {
                 let ws = AlignmentResult.unalignedWorkspace(name: workspaceName, sequences: importedSeqs)
                 alignments.append(ws)
                 activeAlignmentTab = .editor
-                selection = .alignment(ws.id)
+                let targetSel = SidebarSelection.alignment(ws.id)
+                selection = targetSel
+                for key in importedSeqFileKeys {
+                    openedFileSelections[key] = targetSel
+                }
             } else if let first = importedSeqs.first {
-                selection = .sequence(first.id)
+                let targetSel = SidebarSelection.sequence(first.id)
+                selection = targetSel
+                for key in importedSeqFileKeys {
+                    openedFileSelections[key] = targetSel
+                }
             }
         }
         if !importedTrees.isEmpty {
-            trees.append(contentsOf: importedTrees)
-            if importedSeqs.isEmpty, let firstTree = importedTrees.first {
+            for entry in importedTrees {
+                trees.append(entry.tree)
+                openedFileSelections[entry.key] = .tree(entry.tree.id)
+            }
+            if importedSeqs.isEmpty, let firstTree = importedTrees.first?.tree {
                 selection = .tree(firstTree.id)
             }
         }
@@ -302,6 +361,7 @@ public final class AppViewModel: ObservableObject {
 
     public func removeSequence(id: UUID) {
         sequences.removeAll { $0.id == id }
+        openedFileSelections = openedFileSelections.filter { $0.value != .sequence(id) }
         if selection == .sequence(id) {
             selection = alignments.first.map { .alignment($0.id) } ?? sequences.first.map { .sequence($0.id) } ?? .welcome
         }
@@ -309,6 +369,7 @@ public final class AppViewModel: ObservableObject {
 
     public func removeAlignment(id: UUID) {
         alignments.removeAll { $0.id == id }
+        openedFileSelections = openedFileSelections.filter { $0.value != .alignment(id) }
         if selection == .alignment(id) {
             selection = alignments.first.map { .alignment($0.id) } ?? sequences.first.map { .sequence($0.id) } ?? .welcome
         }
@@ -316,6 +377,7 @@ public final class AppViewModel: ObservableObject {
 
     public func removeTree(id: UUID) {
         trees.removeAll { $0.id == id }
+        openedFileSelections = openedFileSelections.filter { $0.value != .tree(id) }
         if selection == .tree(id) {
             selection = trees.first.map { .tree($0.id) } ?? alignments.first.map { .alignment($0.id) } ?? .welcome
         }

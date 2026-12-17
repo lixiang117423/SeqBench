@@ -4,7 +4,16 @@ import SeqBenchCore
 
 /// macOS 应用委托：确保独立启动时正常激活窗口、透明融合标题栏并支持 Finder 打开文件
 final class SeqBenchAppDelegate: NSObject, NSApplicationDelegate {
-    var onOpenURLs: (([URL]) -> Void)?
+    var onOpenURLs: (([URL]) -> Void)? {
+        didSet {
+            guard let handler = onOpenURLs, !pendingURLs.isEmpty else { return }
+            let queued = pendingURLs
+            pendingURLs.removeAll()
+            handler(queued)
+        }
+    }
+    private var pendingURLs: [URL] = []
+    private var recentOpenTimestamps: [String: Date] = [:]
     private var windowObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -30,7 +39,24 @@ final class SeqBenchAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        onOpenURLs?(urls)
+        let now = Date()
+        var uniqueURLs: [URL] = []
+        var seenInBatch: Set<String> = []
+        for url in urls {
+            let key = url.standardizedFileURL.resolvingSymlinksInPath().path
+            guard seenInBatch.insert(key).inserted else { continue }
+            if let last = recentOpenTimestamps[key], now.timeIntervalSince(last) < 1.0 {
+                continue
+            }
+            recentOpenTimestamps[key] = now
+            uniqueURLs.append(url)
+        }
+        guard !uniqueURLs.isEmpty else { return }
+        if let handler = onOpenURLs {
+            handler(uniqueURLs)
+        } else {
+            pendingURLs.append(contentsOf: uniqueURLs)
+        }
     }
 }
 
@@ -40,7 +66,7 @@ struct SeqBenchApp: App {
     @StateObject private var viewModel = AppViewModel()
 
     var body: some Scene {
-        WindowGroup("SeqBench") {
+        Window("SeqBench", id: "main") {
             ContentView(viewModel: viewModel)
                 .onAppear {
                     appDelegate.onOpenURLs = { urls in

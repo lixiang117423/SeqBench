@@ -5,6 +5,7 @@ public extension View {
     /// 悬浮功能控制条（工具栏、状态胶囊、任务浮层）
     @ViewBuilder
     func seqGlassBar(cornerRadius: CGFloat = 13) -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             self
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -17,11 +18,21 @@ public extension View {
                 )
                 .shadow(color: Color.black.opacity(0.06), radius: 8, y: 2)
         }
+        #else
+        self
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.75)
+            )
+            .shadow(color: Color.black.opacity(0.06), radius: 8, y: 2)
+        #endif
     }
 
     /// 悬浮可交互液态玻璃胶囊（用于标签页与主要浮空操作组）
     @ViewBuilder
     func seqInteractiveGlassCapsule() -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             self
                 .glassEffect(.regular.interactive(), in: .capsule)
@@ -34,11 +45,21 @@ public extension View {
                 )
                 .shadow(color: Color.black.opacity(0.06), radius: 6, y: 1)
         }
+        #else
+        self
+            .background(.regularMaterial, in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.75)
+            )
+            .shadow(color: Color.black.opacity(0.06), radius: 6, y: 1)
+        #endif
     }
 
     /// 悬浮胶囊导航或状态徽标
     @ViewBuilder
     func seqGlassCapsule() -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             self
                 .glassEffect(.regular, in: .capsule)
@@ -51,6 +72,15 @@ public extension View {
                 )
                 .shadow(color: Color.black.opacity(0.05), radius: 6, y: 1)
         }
+        #else
+        self
+            .background(.regularMaterial, in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.75)
+            )
+            .shadow(color: Color.black.opacity(0.05), radius: 6, y: 1)
+        #endif
     }
 
     /// 内容层不透明分组卡片（遵循 Apple HIG：内容层不使用 Liquid Glass，保持高对比度与纯净层级）
@@ -77,21 +107,29 @@ public extension View {
     /// 主强调按钮（macOS 26+ 使用原生 glassProminent）
     @ViewBuilder
     func seqProminentGlassButton() -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             self.buttonStyle(.glassProminent)
         } else {
             self.buttonStyle(.borderedProminent)
         }
+        #else
+        self.buttonStyle(.borderedProminent)
+        #endif
     }
 
     /// 轻量毛玻璃按钮（macOS 26+ 使用原生 glass）
     @ViewBuilder
     func seqSubtleGlassButton() -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             self.buttonStyle(.glass)
         } else {
             self.buttonStyle(.bordered)
         }
+        #else
+        self.buttonStyle(.bordered)
+        #endif
     }
 }
 
@@ -106,6 +144,7 @@ struct SeqGlassContainer<Content: View>: View {
     }
 
     var body: some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             GlassEffectContainer(spacing: spacing) {
                 content()
@@ -113,6 +152,9 @@ struct SeqGlassContainer<Content: View>: View {
         } else {
             content()
         }
+        #else
+        content()
+        #endif
     }
 }
 

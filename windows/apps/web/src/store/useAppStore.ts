@@ -228,6 +228,23 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
     set((s) => {
+      if (sourceName !== "Imported" && recs.length >= 2) {
+        const existing = s.alignments.find(
+          (a) =>
+            a.name === sourceName &&
+            a.sequences.length === recs.length &&
+            a.sequences.every(
+              (seq, idx) =>
+                seq.name === recs[idx].name && seq.rawSequence === recs[idx].rawSequence
+            )
+        );
+        if (existing) {
+          return {
+            activeAlignmentTab: "editor",
+            selection: { kind: "alignment", id: existing.id }
+          };
+        }
+      }
       const sequences = [...s.sequences, ...recs];
       if (recs.length >= 2) {
         const ws = createUnalignedWorkspace(sourceName, recs);

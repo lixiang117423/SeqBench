@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from "react";
 import { TreeLayoutOptions, TreeResult, computeTreeLayout, exportTreeSVG } from "@seqbench/bio-core";
-import { Download, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
+import { Download, PanelRight, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import { ladderize, midpointRoot, rerootOutgroup, useAppStore } from "../store/useAppStore";
 import { t, treeMethodLabel } from "../i18n/zhEn";
 import { saveTextDownload } from "../bridge/tauriBridge";
 
 export const TreeWorkspace: React.FC<{ tree: TreeResult }> = ({ tree }) => {
-  const { language, transformTree, resetTree } = useAppStore();
+  const { language, transformTree, resetTree, showFileSidebar, toggleFileSidebar } = useAppStore();
   const [opts, setOpts] = useState<TreeLayoutOptions>({
     layoutMode: "rectangular",
     branchStyle: "phylogram",
@@ -110,6 +110,15 @@ export const TreeWorkspace: React.FC<{ tree: TreeResult }> = ({ tree }) => {
             className="px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 flex items-center gap-1"
           >
             <Download className="w-3 h-3" /> SVG
+          </button>
+          <button
+            onClick={toggleFileSidebar}
+            className={`p-1.5 rounded-lg border ${
+              showFileSidebar ? "bg-blue-600/15 border-blue-500/40 text-blue-600" : "border-slate-200 dark:border-zinc-700"
+            }`}
+            title={t(language, "折叠 / 展开右侧文件栏", "Toggle Right File Sidebar")}
+          >
+            <PanelRight className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>

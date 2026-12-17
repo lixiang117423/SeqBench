@@ -116,10 +116,15 @@ struct SeqBenchApp: App {
             }
 
             CommandGroup(after: .sidebar) {
-                Button(viewModel.t("显示 / 隐藏右侧检查器", "Toggle Inspector")) {
+                Button(viewModel.t("显示 / 隐藏左侧检查器", "Toggle Left Inspector")) {
                     viewModel.showInspector.toggle()
                 }
                 .keyboardShortcut("i", modifiers: [.command, .option])
+
+                Button(viewModel.t("显示 / 隐藏右侧文件栏", "Toggle Right File Sidebar")) {
+                    viewModel.showFileSidebar.toggle()
+                }
+                .keyboardShortcut("s", modifiers: [.command, .option])
 
                 Divider()
 

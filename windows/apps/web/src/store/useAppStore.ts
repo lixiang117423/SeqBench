@@ -86,11 +86,15 @@ interface AppState {
   showPasteModal: boolean;
   showAlignModal: boolean;
   showTreeModal: boolean;
+  showInspector: boolean;
+  showFileSidebar: boolean;
   treeModalAlignmentId: string | null;
 
   initHost: () => Promise<void>;
   setLanguage: (lang: AppLanguage) => void;
   toggleDarkMode: () => void;
+  toggleInspector: () => void;
+  toggleFileSidebar: () => void;
   setSelection: (sel: SelectionState) => void;
   setActiveAlignmentTab: (tab: AlignmentTab) => void;
   setToolPaths: (paths: ToolPaths) => Promise<void>;
@@ -144,6 +148,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   showPasteModal: false,
   showAlignModal: false,
   showTreeModal: false,
+  showInspector: true,
+  showFileSidebar: true,
   treeModalAlignmentId: null,
 
   initHost: async () => {
@@ -173,6 +179,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     document.documentElement.classList.toggle("dark", next);
     set({ darkMode: next });
   },
+  toggleInspector: () => set((s) => ({ showInspector: !s.showInspector })),
+  toggleFileSidebar: () => set((s) => ({ showFileSidebar: !s.showFileSidebar })),
 
   setSelection: (selection) => set({ selection }),
   setActiveAlignmentTab: (activeAlignmentTab) => set({ activeAlignmentTab }),

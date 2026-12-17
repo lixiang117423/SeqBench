@@ -9,10 +9,22 @@ struct ContentView: View {
     @State private var showDemoPopover = false
     @Environment(\.colorScheme) private var colorScheme
 
+    private var leftInspectorVisibility: Binding<NavigationSplitViewVisibility> {
+        Binding(
+            get: { viewModel.showInspector ? .all : .detailOnly },
+            set: { newValue in
+                let visible = (newValue != .detailOnly)
+                if viewModel.showInspector != visible {
+                    viewModel.showInspector = visible
+                }
+            }
+        )
+    }
+
     var body: some View {
-        NavigationSplitView {
-            SidebarView(viewModel: viewModel)
-                .navigationSplitViewColumnWidth(min: 225, ideal: 255, max: 340)
+        NavigationSplitView(columnVisibility: leftInspectorVisibility) {
+            InspectorSidebarView(viewModel: viewModel)
+                .navigationSplitViewColumnWidth(min: 245, ideal: 275, max: 350)
         } detail: {
             ZStack {
                 detailContent
@@ -23,6 +35,10 @@ struct ContentView: View {
                 }
             }
             .animation(.easeOut(duration: 0.18), value: viewModel.isRunningJob)
+        }
+        .inspector(isPresented: $viewModel.showFileSidebar) {
+            SidebarView(viewModel: viewModel)
+                .inspectorColumnWidth(min: 225, ideal: 260, max: 360)
         }
         .seqTransparentWindowToolbar()
         .toolbar {
@@ -75,11 +91,13 @@ struct ContentView: View {
                 .help(viewModel.t("切换界面语言 (简体中文 / English)", "Switch Interface Language (简体中文 / English)"))
 
                 Button {
-                    viewModel.showInspector.toggle()
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        viewModel.showFileSidebar.toggle()
+                    }
                 } label: {
-                    Label(viewModel.t("检查器", "Inspector"), systemImage: "sidebar.right")
+                    Label(viewModel.t("文件栏", "Files"), systemImage: "sidebar.right")
                 }
-                .help(viewModel.t("显示 / 隐藏右侧检查器 (⌘⌥I)", "Toggle Inspector (⌘⌥I)"))
+                .help(viewModel.t("显示 / 隐藏右侧文件栏 (⌘⌥S)", "Toggle Right File Sidebar (⌘⌥S)"))
             }
         }
         .sheet(isPresented: $viewModel.showPasteSheet) {

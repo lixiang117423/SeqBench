@@ -13,7 +13,7 @@ import {
   requiredToolForAlignment,
   translateAlignmentInPlace
 } from "@seqbench/bio-core";
-import { AlignLeft, Download, FileText, GitBranch, Grid3x3, SlidersHorizontal, Table2 } from "lucide-react";
+import { AlignLeft, Download, FileText, GitBranch, Grid3x3, PanelLeft, PanelRight, Table2 } from "lucide-react";
 import { useAppStore } from "../store/useAppStore";
 import { colorSchemeLabel, consensusStyleLabel, engineLabel, t } from "../i18n/zhEn";
 import { AlignmentCanvas, AlignmentCanvasConfig, AlignmentCanvasHandle } from "./AlignmentCanvas";
@@ -48,11 +48,14 @@ export const AlignmentWorkspace: React.FC<{ alignment: AlignmentResult }> = ({ a
     runAlignment,
     runTree,
     openTreeModal,
-    isToolAvailable
+    isToolAvailable,
+    showInspector,
+    toggleInspector,
+    showFileSidebar,
+    toggleFileSidebar
   } = useAppStore();
 
   const canvasRef = useRef<AlignmentCanvasHandle>(null);
-  const [showInspector, setShowInspector] = useState(true);
   const [translateFrame, setTranslateFrame] = useState<0 | 1 | 2 | 3>(0);
   const [geneticCode, setGeneticCode] = useState<GeneticCodeId>(1);
   const [textFormat, setTextFormat] = useState<"clustal" | "fasta">("clustal");
@@ -99,7 +102,18 @@ export const AlignmentWorkspace: React.FC<{ alignment: AlignmentResult }> = ({ a
       {/* 顶部标签页与统计胶囊 */}
       <div className="px-3.5 pt-2.5 pb-2 space-y-2 border-b border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/60">
         <div className="flex items-center justify-between gap-2">
-          <div className="fluent-panel rounded-full p-0.5 flex items-center gap-0.5">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={toggleInspector}
+              className={`p-1.5 rounded-lg border text-xs ${
+                showInspector ? "bg-blue-600/15 border-blue-500/40 text-blue-600" : "border-slate-200 dark:border-zinc-700"
+              }`}
+              title={t(language, "折叠 / 展开左侧检查器", "Toggle Left Inspector")}
+            >
+              <PanelLeft className="w-3.5 h-3.5" />
+            </button>
+
+            <div className="fluent-panel rounded-full p-0.5 flex items-center gap-0.5">
             {(
               [
                 ["editor", t(language, "编辑器", "Editor"), Grid3x3],
@@ -125,6 +139,7 @@ export const AlignmentWorkspace: React.FC<{ alignment: AlignmentResult }> = ({ a
                 </button>
               );
             })}
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -133,13 +148,13 @@ export const AlignmentWorkspace: React.FC<{ alignment: AlignmentResult }> = ({ a
               {t(language, "保守", "Cons")} {activeAlignment.statistics.identityPercentage.toFixed(1)}%
             </div>
             <button
-              onClick={() => setShowInspector(!showInspector)}
+              onClick={toggleFileSidebar}
               className={`p-1.5 rounded-lg border text-xs ${
-                showInspector ? "bg-blue-600/15 border-blue-500/40 text-blue-600" : "border-slate-200 dark:border-zinc-700"
+                showFileSidebar ? "bg-blue-600/15 border-blue-500/40 text-blue-600" : "border-slate-200 dark:border-zinc-700"
               }`}
-              title={t(language, "切换检查器", "Toggle Inspector")}
+              title={t(language, "折叠 / 展开右侧文件栏", "Toggle Right File Sidebar")}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <PanelRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
@@ -267,78 +282,10 @@ export const AlignmentWorkspace: React.FC<{ alignment: AlignmentResult }> = ({ a
         )}
       </div>
 
-      {/* 主体 + 右侧检查器 */}
+      {/* 左侧可折叠检查器 + 中央主画布 */}
       <div className="flex-1 flex min-h-0">
-        <div className="flex-1 min-w-0">
-          {activeAlignmentTab === "editor" && (
-            <AlignmentCanvas ref={canvasRef} alignment={activeAlignment} config={{ ...config, darkMode }} />
-          )}
-          {activeAlignmentTab === "matrix" && <PairwiseMatrixView alignment={activeAlignment} />}
-          {activeAlignmentTab === "tree" &&
-            (linkedTree ? (
-              <TreeWorkspace tree={linkedTree} />
-            ) : (
-              <div className="h-full flex flex-col items-center justify-center gap-3 text-center p-8">
-                <GitBranch className="w-10 h-10 text-slate-400" />
-                <div className="font-semibold text-sm">{t(language, "尚未构建系统发育树", "No Phylogenetic Tree Built Yet")}</div>
-                <div className="flex gap-2">
-                  <button
-                    disabled={alignment.sequences.length < 3}
-                    onClick={() =>
-                      void runTree({
-                        alignmentId: alignment.id,
-                        name: `${alignment.name}_BioNJ`,
-                        method: "bionj",
-                        distanceModel: isNucleic(alignment.sequenceType) ? "kimura2P" : "poisson",
-                        bootstrapReplicates: 100,
-                        stayInAlignmentTab: true
-                      })
-                    }
-                    className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium"
-                  >
-                    {t(language, "快速 BioNJ 树 (100 自展)", "Quick BioNJ (100 BS)")}
-                  </button>
-                  <button
-                    disabled={alignment.sequences.length < 3}
-                    onClick={() => openTreeModal(alignment.id)}
-                    className="px-3.5 py-1.5 rounded-lg border border-slate-300 dark:border-zinc-700 text-xs font-medium"
-                  >
-                    {t(language, "更多建树方法...", "More Tree Methods...")}
-                  </button>
-                </div>
-              </div>
-            ))}
-          {activeAlignmentTab === "text" && (
-            <div className="h-full flex flex-col p-4 gap-2">
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setTextFormat("clustal")}
-                  className={`px-3 py-1 text-xs rounded-lg border ${textFormat === "clustal" ? "bg-blue-600 text-white border-blue-600" : "border-slate-200 dark:border-zinc-700"}`}
-                >
-                  Clustal W (.aln)
-                </button>
-                <button
-                  onClick={() => setTextFormat("fasta")}
-                  className={`px-3 py-1 text-xs rounded-lg border ${textFormat === "fasta" ? "bg-blue-600 text-white border-blue-600" : "border-slate-200 dark:border-zinc-700"}`}
-                >
-                  FASTA (.fasta)
-                </button>
-                <button
-                  onClick={() => void saveTextDownload(exportText, `${alignment.name}.${textFormat === "clustal" ? "aln" : "fasta"}`)}
-                  className="ml-auto px-3 py-1 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 flex items-center gap-1"
-                >
-                  <Download className="w-3.5 h-3.5" /> {t(language, "保存文件", "Save File")}
-                </button>
-              </div>
-              <pre className="flex-1 overflow-auto p-3 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-xs font-mono">
-                {exportText}
-              </pre>
-            </div>
-          )}
-        </div>
-
         {showInspector && activeAlignmentTab === "editor" && (
-          <aside className="w-64 shrink-0 border-l border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/60 p-3.5 overflow-y-auto space-y-4 text-xs">
+          <aside className="w-64 shrink-0 border-r border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/60 p-3.5 overflow-y-auto space-y-4 text-xs">
             <div className="space-y-2">
               <div className="font-semibold text-slate-500 uppercase text-[11px]">{t(language, "排版与换行", "Layout")}</div>
               {config.wrapped && (
@@ -450,6 +397,74 @@ export const AlignmentWorkspace: React.FC<{ alignment: AlignmentResult }> = ({ a
             </div>
           </aside>
         )}
+
+        <div className="flex-1 min-w-0">
+          {activeAlignmentTab === "editor" && (
+            <AlignmentCanvas ref={canvasRef} alignment={activeAlignment} config={{ ...config, darkMode }} />
+          )}
+          {activeAlignmentTab === "matrix" && <PairwiseMatrixView alignment={activeAlignment} />}
+          {activeAlignmentTab === "tree" &&
+            (linkedTree ? (
+              <TreeWorkspace tree={linkedTree} />
+            ) : (
+              <div className="h-full flex flex-col items-center justify-center gap-3 text-center p-8">
+                <GitBranch className="w-10 h-10 text-slate-400" />
+                <div className="font-semibold text-sm">{t(language, "尚未构建系统发育树", "No Phylogenetic Tree Built Yet")}</div>
+                <div className="flex gap-2">
+                  <button
+                    disabled={alignment.sequences.length < 3}
+                    onClick={() =>
+                      void runTree({
+                        alignmentId: alignment.id,
+                        name: `${alignment.name}_BioNJ`,
+                        method: "bionj",
+                        distanceModel: isNucleic(alignment.sequenceType) ? "kimura2P" : "poisson",
+                        bootstrapReplicates: 100,
+                        stayInAlignmentTab: true
+                      })
+                    }
+                    className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium"
+                  >
+                    {t(language, "快速 BioNJ 树 (100 自展)", "Quick BioNJ (100 BS)")}
+                  </button>
+                  <button
+                    disabled={alignment.sequences.length < 3}
+                    onClick={() => openTreeModal(alignment.id)}
+                    className="px-3.5 py-1.5 rounded-lg border border-slate-300 dark:border-zinc-700 text-xs font-medium"
+                  >
+                    {t(language, "更多建树方法...", "More Tree Methods...")}
+                  </button>
+                </div>
+              </div>
+            ))}
+          {activeAlignmentTab === "text" && (
+            <div className="h-full flex flex-col p-4 gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setTextFormat("clustal")}
+                  className={`px-3 py-1 text-xs rounded-lg border ${textFormat === "clustal" ? "bg-blue-600 text-white border-blue-600" : "border-slate-200 dark:border-zinc-700"}`}
+                >
+                  Clustal W (.aln)
+                </button>
+                <button
+                  onClick={() => setTextFormat("fasta")}
+                  className={`px-3 py-1 text-xs rounded-lg border ${textFormat === "fasta" ? "bg-blue-600 text-white border-blue-600" : "border-slate-200 dark:border-zinc-700"}`}
+                >
+                  FASTA (.fasta)
+                </button>
+                <button
+                  onClick={() => void saveTextDownload(exportText, `${alignment.name}.${textFormat === "clustal" ? "aln" : "fasta"}`)}
+                  className="ml-auto px-3 py-1 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 flex items-center gap-1"
+                >
+                  <Download className="w-3.5 h-3.5" /> {t(language, "保存文件", "Save File")}
+                </button>
+              </div>
+              <pre className="flex-1 overflow-auto p-3 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-xs font-mono">
+                {exportText}
+              </pre>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

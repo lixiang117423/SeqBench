@@ -10,13 +10,13 @@ import {
   searchIUPACMotif,
   translateSequence
 } from "@seqbench/bio-core";
-import { Download, Repeat, Search } from "lucide-react";
+import { Download, PanelLeft, PanelRight, Repeat, Search } from "lucide-react";
 import { useAppStore } from "../store/useAppStore";
 import { t } from "../i18n/zhEn";
 import { saveTextDownload } from "../bridge/tauriBridge";
 
 export const SequenceWorkspace: React.FC<{ sequence: SequenceRecord }> = ({ sequence }) => {
-  const { language } = useAppStore();
+  const { language, showInspector, toggleInspector, showFileSidebar, toggleFileSidebar } = useAppStore();
   const [table, setTable] = useState<GeneticCodeId>(1);
   const [showRC, setShowRC] = useState(false);
   const [motif, setMotif] = useState("");
@@ -66,6 +66,17 @@ export const SequenceWorkspace: React.FC<{ sequence: SequenceRecord }> = ({ sequ
   return (
     <div className="h-full flex flex-col">
       <div className="px-4 py-2.5 border-b border-slate-200/80 dark:border-zinc-800 flex flex-wrap items-center gap-2 bg-white/80 dark:bg-zinc-900/80">
+        {isNucleic(sequence.type) && (
+          <button
+            onClick={toggleInspector}
+            className={`p-1.5 rounded-lg border text-xs ${
+              showInspector ? "bg-blue-600/15 border-blue-500/40 text-blue-600" : "border-slate-200 dark:border-zinc-700"
+            }`}
+            title={t(language, "折叠 / 展开左侧检查器", "Toggle Left Inspector")}
+          >
+            <PanelLeft className="w-3.5 h-3.5" />
+          </button>
+        )}
         <div className="font-semibold text-sm mr-2">{sequence.name}</div>
         <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-800">
           {sequence.type.toUpperCase()} · {activeSeq.length} {isNucleic(sequence.type) ? "bp" : "aa"}
@@ -126,28 +137,21 @@ export const SequenceWorkspace: React.FC<{ sequence: SequenceRecord }> = ({ sequ
           <Download className="w-3.5 h-3.5" />
           FASTA
         </button>
+
+        <button
+          onClick={toggleFileSidebar}
+          className={`ml-auto p-1.5 rounded-lg border text-xs ${
+            showFileSidebar ? "bg-blue-600/15 border-blue-500/40 text-blue-600" : "border-slate-200 dark:border-zinc-700"
+          }`}
+          title={t(language, "折叠 / 展开右侧文件栏", "Toggle Right File Sidebar")}
+        >
+          <PanelRight className="w-3.5 h-3.5" />
+        </button>
       </div>
 
       <div className="flex-1 overflow-auto p-5 flex gap-5">
-        <div className="flex-1 font-mono text-xs space-y-4">
-          {chunks.map((c) => (
-            <div key={c.start} className="space-y-0.5">
-              <div className="flex gap-3">
-                <span className="w-12 text-right text-red-600 dark:text-red-400 italic select-none">{c.start}</span>
-                <span className="tracking-wider break-all font-semibold">{c.seq}</span>
-              </div>
-              {c.frames.map((f, idx) => (
-                <div key={idx} className="flex gap-3 text-emerald-700 dark:text-emerald-400">
-                  <span className="w-12 text-right opacity-60">+{idx + 1}</span>
-                  <span className="tracking-wider">{f}</span>
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-
-        {isNucleic(sequence.type) && (
-          <div className="w-64 shrink-0 border-l border-slate-200 dark:border-zinc-800 pl-4 space-y-4 text-xs">
+        {showInspector && isNucleic(sequence.type) && (
+          <div className="w-64 shrink-0 border-r border-slate-200 dark:border-zinc-800 pr-4 space-y-4 text-xs">
             <div>
               <div className="font-semibold mb-1.5">{t(language, `开放阅读框 ORFs (${orfs.length})`, `ORFs (${orfs.length})`)}</div>
               <div className="space-y-1 max-h-56 overflow-y-auto">
@@ -177,6 +181,23 @@ export const SequenceWorkspace: React.FC<{ sequence: SequenceRecord }> = ({ sequ
             )}
           </div>
         )}
+
+        <div className="flex-1 font-mono text-xs space-y-4">
+          {chunks.map((c) => (
+            <div key={c.start} className="space-y-0.5">
+              <div className="flex gap-3">
+                <span className="w-12 text-right text-red-600 dark:text-red-400 italic select-none">{c.start}</span>
+                <span className="tracking-wider break-all font-semibold">{c.seq}</span>
+              </div>
+              {c.frames.map((f, idx) => (
+                <div key={idx} className="flex gap-3 text-emerald-700 dark:text-emerald-400">
+                  <span className="w-12 text-right opacity-60">+{idx + 1}</span>
+                  <span className="tracking-wider">{f}</span>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

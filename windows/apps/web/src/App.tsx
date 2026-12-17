@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
-import { Loader2, X } from "lucide-react";
+import { Loader2, PanelRightOpen, X } from "lucide-react";
 import { useAppStore } from "./store/useAppStore";
+import { t } from "./i18n/zhEn";
 import { Sidebar } from "./components/Sidebar";
 import { WelcomeView } from "./components/WelcomeView";
 import { SequenceWorkspace } from "./components/SequenceWorkspace";
@@ -10,11 +11,14 @@ import { PasteFastaModal, RunAlignmentModal, RunTreeModal, SettingsModal } from 
 
 export const App: React.FC = () => {
   const {
+    language,
     initHost,
     selection,
     sequences,
     alignments,
     trees,
+    showFileSidebar,
+    toggleFileSidebar,
     isRunningJob,
     jobTitle,
     alertMessage,
@@ -31,8 +35,6 @@ export const App: React.FC = () => {
 
   return (
     <div className="h-screen w-screen flex overflow-hidden bg-white dark:bg-zinc-950 text-slate-900 dark:text-zinc-100">
-      <Sidebar />
-
       <main className="flex-1 min-w-0 relative">
         {activeAlignment ? (
           <AlignmentWorkspace alignment={activeAlignment} />
@@ -42,6 +44,16 @@ export const App: React.FC = () => {
           <SequenceWorkspace sequence={activeSequence} />
         ) : (
           <WelcomeView />
+        )}
+
+        {!showFileSidebar && !activeAlignment && !activeTree && !activeSequence && (
+          <button
+            onClick={toggleFileSidebar}
+            className="fixed top-3.5 right-3.5 z-30 p-2 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white/90 dark:bg-zinc-900/90 shadow-sm hover:bg-slate-100 dark:hover:bg-zinc-800"
+            title={t(language, "展开右侧文件栏", "Show Right File Sidebar")}
+          >
+            <PanelRightOpen className="w-4 h-4" />
+          </button>
         )}
 
         {isRunningJob && (
@@ -58,6 +70,8 @@ export const App: React.FC = () => {
           </div>
         )}
       </main>
+
+      {showFileSidebar && <Sidebar />}
 
       <PasteFastaModal />
       <RunAlignmentModal />

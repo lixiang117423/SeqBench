@@ -45,9 +45,6 @@ struct AlignmentWorkspaceView: View {
     @ObservedObject var viewModel: AppViewModel
     let alignment: AlignmentResult
 
-    @State private var config = AlignmentViewConfig()
-    @State private var displayMode: AlignmentDisplayMode = .original
-    @State private var geneticCode: GeneticCodeTable = .standard
     @State private var textFormat: Int = 0
     @State private var customLineLengthText: String = "80"
 
@@ -57,11 +54,11 @@ struct AlignmentWorkspaceView: View {
 
     private var activeAlignment: AlignmentResult {
         guard alignment.sequenceType.isNucleic else { return alignment }
-        switch displayMode {
+        switch viewModel.alignmentDisplayMode {
         case .original:
             return alignment
         case .proteinFrame(let frame):
-            return alignment.translatedToProtein(frame: frame, table: geneticCode)
+            return alignment.translatedToProtein(frame: frame, table: viewModel.alignmentGeneticCode)
         }
     }
 
@@ -75,15 +72,14 @@ struct AlignmentWorkspaceView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 floatingHeader
             }
-            .inspector(isPresented: $viewModel.showInspector) {
-                inspectorContent
-                    .inspectorColumnWidth(min: 245, ideal: 275, max: 340)
+            .onAppear {
+                customLineLengthText = "\(viewModel.alignmentConfig.lineLength)"
             }
             .onChange(of: alignment.id) { _, _ in
-                displayMode = .original
+                viewModel.alignmentDisplayMode = .original
                 selectedTreeNodeID = nil
             }
-            .onChange(of: config.lineLength) { _, newValue in
+            .onChange(of: viewModel.alignmentConfig.lineLength) { _, newValue in
                 customLineLengthText = "\(newValue)"
             }
     }
@@ -208,13 +204,13 @@ struct AlignmentWorkspaceView: View {
             HStack(spacing: 8) {
                 if alignment.sequenceType.isNucleic {
                     Menu {
-                        Button(viewModel.t("DNA / RNA（原始核酸）", "DNA / RNA (Original)")) { displayMode = .original }
+                        Button(viewModel.t("DNA / RNA（原始核酸）", "DNA / RNA (Original)")) { viewModel.alignmentDisplayMode = .original }
                         Divider()
-                        Button(viewModel.t("翻译视图 +1 框（氨基酸）", "Translate Frame +1 (Amino Acids)")) { displayMode = .proteinFrame(1) }
-                        Button(viewModel.t("翻译视图 +2 框（氨基酸）", "Translate Frame +2 (Amino Acids)")) { displayMode = .proteinFrame(2) }
-                        Button(viewModel.t("翻译视图 +3 框（氨基酸）", "Translate Frame +3 (Amino Acids)")) { displayMode = .proteinFrame(3) }
+                        Button(viewModel.t("翻译视图 +1 框（氨基酸）", "Translate Frame +1 (Amino Acids)")) { viewModel.alignmentDisplayMode = .proteinFrame(1) }
+                        Button(viewModel.t("翻译视图 +2 框（氨基酸）", "Translate Frame +2 (Amino Acids)")) { viewModel.alignmentDisplayMode = .proteinFrame(2) }
+                        Button(viewModel.t("翻译视图 +3 框（氨基酸）", "Translate Frame +3 (Amino Acids)")) { viewModel.alignmentDisplayMode = .proteinFrame(3) }
                     } label: {
-                        Label(displayMode.shortBadge(viewModel.language), systemImage: "arrow.triangle.2.circlepath")
+                        Label(viewModel.alignmentDisplayMode.shortBadge(viewModel.language), systemImage: "arrow.triangle.2.circlepath")
                     }
                     .controlSize(.regular)
                 } else {
@@ -335,15 +331,15 @@ struct AlignmentWorkspaceView: View {
 
                 Divider().frame(height: 16)
 
-                Toggle(isOn: $config.useDotsForMatches) {
+                Toggle(isOn: $viewModel.alignmentConfig.useDotsForMatches) {
                     Label(viewModel.t("点号", "Dots"), systemImage: "ellipsis.rectangle")
                 }
                 .toggleStyle(.button)
                 .controlSize(.regular)
 
                 Toggle(isOn: Binding(
-                    get: { config.layoutMode == .wrapped },
-                    set: { config.layoutMode = $0 ? .wrapped : .continuous }
+                    get: { viewModel.alignmentConfig.layoutMode == .wrapped },
+                    set: { viewModel.alignmentConfig.layoutMode = $0 ? .wrapped : .continuous }
                 )) {
                     Label(viewModel.t("换行", "Wrap"), systemImage: "arrow.uturn.left.square")
                 }
@@ -351,30 +347,30 @@ struct AlignmentWorkspaceView: View {
                 .controlSize(.regular)
 
                 Menu {
-                    Button(viewModel.t("无空隙（连续网格）", "No Gaps (Contiguous Grid)")) { config.blockingSize = 0 }
-                    Button(viewModel.t("每 3 位分组（密码子）", "Block by 3 (Codons)")) { config.blockingSize = 3 }
-                    Button(viewModel.t("每 10 位分组", "Block by 10")) { config.blockingSize = 10 }
+                    Button(viewModel.t("无空隙（连续网格）", "No Gaps (Contiguous Grid)")) { viewModel.alignmentConfig.blockingSize = 0 }
+                    Button(viewModel.t("每 3 位分组（密码子）", "Block by 3 (Codons)")) { viewModel.alignmentConfig.blockingSize = 3 }
+                    Button(viewModel.t("每 10 位分组", "Block by 10")) { viewModel.alignmentConfig.blockingSize = 10 }
                 } label: {
                     Label(
-                        config.blockingSize == 0
+                        viewModel.alignmentConfig.blockingSize == 0
                             ? viewModel.t("分组：关", "Block: Off")
-                            : viewModel.t("分组：\(config.blockingSize)", "Block: \(config.blockingSize)"),
+                            : viewModel.t("分组：\(viewModel.alignmentConfig.blockingSize)", "Block: \(viewModel.alignmentConfig.blockingSize)"),
                         systemImage: "rectangle.split.3x1"
                     )
                 }
                 .controlSize(.regular)
 
-                if config.layoutMode == .wrapped {
-                    Toggle(viewModel.t("适宽", "Auto"), isOn: $config.autoFitWidth)
+                if viewModel.alignmentConfig.layoutMode == .wrapped {
+                    Toggle(viewModel.t("适宽", "Auto"), isOn: $viewModel.alignmentConfig.autoFitWidth)
                         .toggleStyle(.button)
                         .controlSize(.regular)
 
-                    if !config.autoFitWidth {
+                    if !viewModel.alignmentConfig.autoFitWidth {
                         HStack(spacing: 4) {
                             Slider(
                                 value: Binding(
-                                    get: { Double(config.lineLength) },
-                                    set: { config.lineLength = Int($0) }
+                                    get: { Double(viewModel.alignmentConfig.lineLength) },
+                                    set: { viewModel.alignmentConfig.lineLength = Int($0) }
                                 ),
                                 in: 20...200,
                                 step: 5
@@ -394,9 +390,9 @@ struct AlignmentWorkspaceView: View {
                 Menu {
                     ForEach(ConsensusDisplayStyle.allCases) { style in
                         Button {
-                            config.consensusStyle = style
+                            viewModel.alignmentConfig.consensusStyle = style
                         } label: {
-                            if config.consensusStyle == style {
+                            if viewModel.alignmentConfig.consensusStyle == style {
                                 Label(style.localizedName(viewModel.language), systemImage: "checkmark")
                             } else {
                                 Text(style.localizedName(viewModel.language))
@@ -404,11 +400,11 @@ struct AlignmentWorkspaceView: View {
                         }
                     }
                 } label: {
-                    Label(config.consensusStyle.shortBadge(viewModel.language), systemImage: "chart.bar.xaxis")
+                    Label(viewModel.alignmentConfig.consensusStyle.shortBadge(viewModel.language), systemImage: "chart.bar.xaxis")
                 }
                 .controlSize(.regular)
 
-                Picker(viewModel.t("配色", "Color"), selection: $config.colorScheme) {
+                Picker(viewModel.t("配色", "Color"), selection: $viewModel.alignmentConfig.colorScheme) {
                     ForEach(AlignmentColorScheme.allCases) { scheme in
                         Text(scheme.localizedName(viewModel.language)).tag(scheme)
                     }
@@ -419,20 +415,20 @@ struct AlignmentWorkspaceView: View {
 
                 Menu {
                     Button(viewModel.t("导出比对 FASTA (.fasta)...", "Export FASTA (.fasta)...")) {
-                        let text = AlignmentExporter.toFASTA(activeAlignment, lineWidth: config.lineLength)
+                        let text = AlignmentExporter.toFASTA(activeAlignment, lineWidth: viewModel.alignmentConfig.lineLength)
                         viewModel.saveText(text, defaultName: "\(alignment.name).fasta", allowedExtensions: ["fasta", "fa"])
                     }
                     Button(viewModel.t("导出 Clustal W (.aln)...", "Export Clustal W (.aln)...")) {
-                        let text = AlignmentExporter.toClustal(activeAlignment, lineWidth: config.lineLength)
+                        let text = AlignmentExporter.toClustal(activeAlignment, lineWidth: viewModel.alignmentConfig.lineLength)
                         viewModel.saveText(text, defaultName: "\(alignment.name).aln", allowedExtensions: ["aln"])
                     }
                     Divider()
                     Button(viewModel.t("导出矢量 PDF（换行分块）...", "Export Vector PDF (Wrapped)...")) {
-                        let pdf = AlignmentPDFExporter.toPDFData(alignment: activeAlignment, config: config)
+                        let pdf = AlignmentPDFExporter.toPDFData(alignment: activeAlignment, config: viewModel.alignmentConfig)
                         viewModel.saveData(pdf, defaultName: "\(alignment.name).pdf", allowedExtensions: ["pdf"])
                     }
                     Button(viewModel.t("导出高清 PNG...", "Export High-DPI PNG...")) {
-                        if let png = AlignmentPDFExporter.toPNGData(alignment: activeAlignment, config: config) {
+                        if let png = AlignmentPDFExporter.toPNGData(alignment: activeAlignment, config: viewModel.alignmentConfig) {
                             viewModel.saveData(png, defaultName: "\(alignment.name).png", allowedExtensions: ["png"])
                         }
                     }
@@ -453,7 +449,7 @@ struct AlignmentWorkspaceView: View {
     private var tabBody: some View {
         switch viewModel.activeAlignmentTab {
         case .editor:
-            AlignmentCanvasView(alignment: activeAlignment, config: config)
+            AlignmentCanvasView(alignment: activeAlignment, config: viewModel.alignmentConfig)
         case .matrix:
             PairwiseMatrixView(viewModel: viewModel, alignment: activeAlignment)
         case .tree:
@@ -591,8 +587,8 @@ struct AlignmentWorkspaceView: View {
 
     private var textExportTab: some View {
         let outputText = (textFormat == 0)
-            ? AlignmentExporter.toClustal(activeAlignment, lineWidth: config.lineLength)
-            : AlignmentExporter.toFASTA(activeAlignment, lineWidth: config.lineLength)
+            ? AlignmentExporter.toClustal(activeAlignment, lineWidth: viewModel.alignmentConfig.lineLength)
+            : AlignmentExporter.toFASTA(activeAlignment, lineWidth: viewModel.alignmentConfig.lineLength)
 
         return ScrollView([.vertical, .horizontal]) {
             Text(outputText)
@@ -626,89 +622,6 @@ struct AlignmentWorkspaceView: View {
         }
     }
 
-    // MARK: - 右侧检查器
-
-    private var inspectorContent: some View {
-        Form {
-            Section(viewModel.t("排版与换行", "Layout & Wrapping")) {
-                Picker(viewModel.t("显示模式", "View Mode"), selection: $config.layoutMode) {
-                    Text(viewModel.t("换行分块", "Wrapped")).tag(AlignmentLayoutMode.wrapped)
-                    Text(viewModel.t("横向连续", "Continuous")).tag(AlignmentLayoutMode.continuous)
-                }
-                if config.layoutMode == .wrapped {
-                    Toggle(viewModel.t("自动适配窗口宽度", "Auto-Fit Window Width"), isOn: $config.autoFitWidth)
-                    if !config.autoFitWidth {
-                        Stepper(viewModel.t("每行长度：\(config.lineLength)", "Line Length: \(config.lineLength)"), value: $config.lineLength, in: 20...300, step: 10)
-                    }
-                }
-                Picker(viewModel.t("分组留白", "Blocking"), selection: $config.blockingSize) {
-                    Text(viewModel.t("无（紧贴网格）", "None (Contiguous)")).tag(0)
-                    Text(viewModel.t("每 3 位（密码子）", "3 (Codons)")).tag(3)
-                    Text(viewModel.t("每 10 位", "10 Residues")).tag(10)
-                }
-                Toggle(viewModel.t("显示网格细边框", "Show Cell Borders"), isOn: $config.showCellBorders)
-                Toggle(viewModel.t("显示红色斜体刻度尺", "Show Red Italic Ruler"), isOn: $config.showRuler)
-                Toggle(viewModel.t("显示行尾无缺口坐标", "Show End Coordinates"), isOn: $config.showEndCoordinates)
-            }
-
-            Section(viewModel.t("配色与一致序列", "Coloring & Consensus")) {
-                Picker(viewModel.t("配色方案", "Color Scheme"), selection: $config.colorScheme) {
-                    ForEach(AlignmentColorScheme.allCases) { scheme in
-                        Text(scheme.localizedName(viewModel.language)).tag(scheme)
-                    }
-                }
-                Picker(viewModel.t("参考序列", "Reference Row"), selection: $config.referenceRowIndex) {
-                    ForEach(activeAlignment.sequences.indices, id: \.self) { idx in
-                        Text(activeAlignment.sequences[idx].name).tag(idx)
-                    }
-                }
-                Toggle(viewModel.t("相同位点显示点号 (.)", "Dots (.) for Matches"), isOn: $config.useDotsForMatches)
-                Picker(viewModel.t("底部共识样式", "Consensus Track"), selection: $config.consensusStyle) {
-                    ForEach(ConsensusDisplayStyle.allCases) { style in
-                        Text(style.localizedName(viewModel.language)).tag(style)
-                    }
-                }
-                if config.consensusStyle.showsClassicRow && activeAlignment.sequenceType.isNucleic {
-                    Toggle(viewModel.t("使用 IUPAC 简并码", "IUPAC Ambiguity Codes"), isOn: $config.showIUPACConsensus)
-                }
-                if config.consensusStyle.showsSeqLogo {
-                    Slider(value: $config.seqLogoHeight, in: 36...96, step: 4) {
-                        Text(viewModel.t("SeqLogo 高度 (\(Int(config.seqLogoHeight)) pt)", "SeqLogo Height (\(Int(config.seqLogoHeight)) pt)"))
-                    }
-                }
-                Toggle(viewModel.t("显示保守度柱状图", "Show Conservation Bar"), isOn: $config.showConservationBar)
-            }
-
-            if alignment.sequenceType.isNucleic {
-                Section(viewModel.t("原地翻译设置", "In-Place Translation")) {
-                    Picker(viewModel.t("遗传密码子表", "Genetic Code"), selection: $geneticCode) {
-                        ForEach(GeneticCodeTable.allCases) { t in
-                            Text(t.localizedName(viewModel.language)).tag(t)
-                        }
-                    }
-                }
-            }
-
-            Section(viewModel.t("字体与列宽", "Typography")) {
-                Slider(value: $config.fontSize, in: 9...18, step: 0.5) {
-                    Text(viewModel.t(String(format: "字号 (%.1f pt)", config.fontSize), String(format: "Font Size (%.1f pt)", config.fontSize)))
-                }
-                Slider(value: $config.nameColumnWidth, in: 110...280, step: 10) {
-                    Text(viewModel.t("序列名列宽 (\(Int(config.nameColumnWidth)) pt)", "Name Width (\(Int(config.nameColumnWidth)) pt)"))
-                }
-            }
-
-            Section(viewModel.t("统计摘要", "Summary")) {
-                LabeledContent(viewModel.t("状态", "Status"), value: alignment.engine.localizedName(viewModel.language))
-                LabeledContent(viewModel.t("序列数", "Sequences"), value: "\(activeAlignment.sequences.count)")
-                LabeledContent(viewModel.t("比对列数", "Columns"), value: "\(activeAlignment.alignmentLength)")
-                LabeledContent(viewModel.t("完全保守列", "Conserved"), value: String(format: "%d (%.1f%%)", activeAlignment.statistics.identicalColumns, activeAlignment.statistics.identityPercentage))
-                LabeledContent(viewModel.t("变异列数", "Variable"), value: "\(activeAlignment.statistics.variableColumns)")
-            }
-        }
-        .formStyle(.grouped)
-    }
-
     private func iconName(for tab: AlignmentWorkspaceTab) -> String {
         switch tab {
         case .editor: return "square.grid.3x3"
@@ -720,8 +633,8 @@ struct AlignmentWorkspaceView: View {
 
     private func applyCustomLineLength() {
         if let val = Int(customLineLengthText.trimmingCharacters(in: .whitespaces)) {
-            config.lineLength = min(300, max(20, val))
+            viewModel.alignmentConfig.lineLength = min(300, max(20, val))
         }
-        customLineLengthText = "\(config.lineLength)"
+        customLineLengthText = "\(viewModel.alignmentConfig.lineLength)"
     }
 }

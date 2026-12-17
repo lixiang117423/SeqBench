@@ -7,6 +7,7 @@ import {
   GitBranch,
   Globe,
   Moon,
+  PanelRightClose,
   Settings,
   Sparkles,
   Sun
@@ -29,7 +30,8 @@ export const Sidebar: React.FC = () => {
     importText,
     loadDemo,
     setShowPasteModal,
-    setShowSettings
+    setShowSettings,
+    toggleFileSidebar
   } = useAppStore();
 
   const handleFiles = async (files: FileList | null) => {
@@ -41,7 +43,7 @@ export const Sidebar: React.FC = () => {
   };
 
   return (
-    <aside className="w-64 shrink-0 border-r border-slate-200/80 dark:border-zinc-800 bg-slate-100/70 dark:bg-zinc-900/70 flex flex-col select-none">
+    <aside className="w-64 shrink-0 border-l border-slate-200/80 dark:border-zinc-800 bg-slate-100/70 dark:bg-zinc-900/70 flex flex-col select-none">
       <div className="px-4 py-3.5 flex items-center justify-between border-b border-slate-200/70 dark:border-zinc-800">
         <button
           onClick={() => setSelection({ kind: "welcome" })}
@@ -71,6 +73,13 @@ export const Sidebar: React.FC = () => {
             title={t(language, "切换深浅色", "Toggle Theme")}
           >
             {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+          </button>
+          <button
+            onClick={toggleFileSidebar}
+            className="p-1.5 rounded-md hover:bg-slate-200/70 dark:hover:bg-zinc-800"
+            title={t(language, "折叠右侧文件栏", "Collapse Right File Sidebar")}
+          >
+            <PanelRightClose className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>

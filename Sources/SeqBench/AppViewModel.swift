@@ -25,12 +25,24 @@ public final class AppViewModel: ObservableObject {
     @Published public var activeAlignmentTab: AlignmentWorkspaceTab = .editor
 
     @Published public var showInspector: Bool = true
+    @Published public var showFileSidebar: Bool = true
     @Published public var showPasteSheet: Bool = false
     @Published public var showAlignSheet: Bool = false
     @Published public var showTreeSheet: Bool = false
     @Published public var alignSheetPreselectedIDs: Set<UUID> = []
     @Published public var treeSheetSourceAlignmentID: UUID?
     @Published public var appendTargetAlignmentID: UUID?
+
+    // 共享左侧检查器状态（支持原生 NavigationSplitView 左侧折叠栏与各工作区联动）
+    @Published var alignmentConfig = AlignmentViewConfig()
+    @Published var alignmentDisplayMode: AlignmentDisplayMode = .original
+    @Published var alignmentGeneticCode: GeneticCodeTable = .standard
+    @Published var sequenceConfig = SequenceViewConfig()
+    @Published var sequenceMinORFLength: Int = 30
+    @Published var sequenceSelectionRange: ClosedRange<Int>? = nil
+    @Published var sequenceScrollToPosition: Int? = nil
+    @Published var sequenceORFs: [ORFRange] = []
+    @Published var treeRenderOptions = TreeRenderOptions()
 
     @Published public var toolPaths: ToolPaths
     @Published public var toolStatuses: [ToolStatus] = []
@@ -57,6 +69,19 @@ public final class AppViewModel: ObservableObject {
 
     public func t(_ zh: String, _ en: String) -> String {
         language.t(zh, en)
+    }
+
+    public func recomputeSequenceORFs(for record: SequenceRecord) {
+        guard record.type.isNucleic else {
+            sequenceORFs = []
+            return
+        }
+        sequenceORFs = TranslationEngine.findORFs(
+            record.rawSequence,
+            minAminoAcids: sequenceMinORFLength,
+            bothStrands: true,
+            table: sequenceConfig.geneticCode
+        )
     }
 
     public func toggleLanguage() {

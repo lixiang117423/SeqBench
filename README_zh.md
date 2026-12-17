@@ -53,5 +53,6 @@ powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 - `⌘⇧V`：粘贴序列或 Newick 文本
 - `⌘⇧A`：运行多序列比对
 - `⌘⇧T`：构建系统发育树
-- `⌘⌥I`：显示 / 隐藏右侧检查器
+- `⌘⌥I`：折叠 / 展开左侧检查器
+- `⌘⌥S`：折叠 / 展开右侧文件栏
 - `⌘,`：打开设置与外部工具路径

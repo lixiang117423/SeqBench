@@ -1,7 +1,7 @@
 import SwiftUI
 import SeqBenchCore
 
-/// 左侧项目导航栏（多序列比对/编辑器、单条序列、系统发育树）
+/// 右侧项目导航栏（多序列比对/编辑器、单条序列、系统发育树）
 struct SidebarView: View {
     @ObservedObject var viewModel: AppViewModel
 

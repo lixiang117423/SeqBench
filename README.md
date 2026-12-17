@@ -42,5 +42,6 @@ swift test
 - `⌘⇧V` Paste sequences or Newick string
 - `⌘⇧A` Run Multiple Sequence Alignment
 - `⌘⇧T` Build Phylogenetic Tree
-- `⌘⌥I` Toggle right Inspector
+- `⌘⌥I` Toggle left Inspector
+- `⌘⌥S` Toggle right File Sidebar
 - `⌘,` Open external tool path Settings

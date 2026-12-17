@@ -54,7 +54,7 @@ export const Sidebar: React.FC = () => {
           </div>
           <div>
             <div className="text-sm font-bold tracking-tight">SeqBench</div>
-            <div className="text-[10px] text-slate-500 dark:text-zinc-400">Windows v0.5.4</div>
+            <div className="text-[10px] text-slate-500 dark:text-zinc-400">Windows v0.5.5</div>
           </div>
         </button>
 

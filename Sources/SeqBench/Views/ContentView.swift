@@ -40,7 +40,7 @@ struct ContentView: View {
                     .inspectorColumnWidth(min: 225, ideal: 260, max: 360)
             }
             .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
+                ToolbarItemGroup(placement: .navigation) {
                     Button {
                         viewModel.openFilesPanel()
                     } label: {
@@ -88,6 +88,16 @@ struct ContentView: View {
                     }
                     .help(viewModel.t("切换界面语言 (简体中文 / English)", "Switch Interface Language (简体中文 / English)"))
                 }
+
+                #if compiler(>=6.2)
+                if #available(macOS 26.0, *) {
+                    ToolbarSpacer(.flexible)
+                } else {
+                    ToolbarItem(placement: .automatic) { Spacer() }
+                }
+                #else
+                ToolbarItem(placement: .automatic) { Spacer() }
+                #endif
 
                 ToolbarItem(placement: .primaryAction) {
                     Button {

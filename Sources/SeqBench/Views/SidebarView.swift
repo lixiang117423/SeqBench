@@ -12,16 +12,6 @@ struct SidebarView: View {
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button {
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        viewModel.showFileSidebar = false
-                    }
-                } label: {
-                    Image(systemName: "sidebar.right")
-                        .font(.system(size: 14, weight: .medium))
-                }
-                .buttonStyle(.borderless)
-                .help(viewModel.t("折叠右侧文件栏 (⌘⌥S)", "Collapse Right File Sidebar (⌘⌥S)"))
             }
             .padding(.horizontal, 14)
             .frame(height: 48)

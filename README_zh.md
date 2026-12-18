@@ -2,6 +2,9 @@
 
 [English](README.md) | 简体中文
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25385266.svg)](https://doi.org/10.5281/zenodo.25385266)
+
 本地优先、开箱即用的跨平台分子生物学序列分析工作台，提供 **macOS 原生版（Swift + SwiftUI + AppKit/CoreGraphics）** 与 **Windows 桌面版（Tauri v2 + React 19 + TypeScript）**，覆盖日常五大核心分子生物学分析流程：
 
 1. **单序列查看与翻译（Sequence Viewer & Translation）**：支持 FASTA / GenBank 导入、1-based 坐标尺、GC% 统计、交互式区间选择、IUPAC 简并模体检索、GenBank 特征轨道；支持 1/3/6 框叠加 DNA 翻译（NCBI 密码子表 1/2/5/11）、起始/终止密码子高亮、ORF 查找、反向互补及蛋白导出。

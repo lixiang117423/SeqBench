@@ -3,6 +3,7 @@
 English | [简体中文](README_zh.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25385266.svg)](https://doi.org/10.5281/zenodo.25385266)
 
 Local-first, high-performance cross-platform desktop workbench for molecular biology sequence analysis, gene family characterization, and publication-grade vector graphics — natively engineered for **macOS (Swift + SwiftUI + AppKit/CoreGraphics)** and **Windows (Tauri v2 + Rust + React 19 + TypeScript)**.
 

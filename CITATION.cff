@@ -4,6 +4,7 @@ type: software
 title: "SeqBench: Local-first native sequence alignment, gene family visualization, and phylogeny workbench"
 version: "0.7.0"
 date-released: "2026-12-18"
+doi: "10.5281/zenodo.25385266"
 license: MIT
 repository-code: "https://github.com/lixiang117423/SeqBench"
 url: "https://github.com/lixiang117423/SeqBench"

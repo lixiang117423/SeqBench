@@ -11,6 +11,8 @@ public struct ToolPaths: Codable, Equatable, Sendable {
     public var raxmlNGPath: String
     /// 本地 NCBI BLAST+ bin 目录（自动定位 blastn / blastp / blastx / tblastn / tblastx / makeblastdb）
     public var blastBinDir: String
+    /// 本地 HMMER 3 bin 目录（自动定位 hmmsearch / hmmscan / hmmpress）
+    public var hmmerBinDir: String
     /// 默认计算线程数（0 表示自动调用全部可用核心；>=1 表示固定线程数）
     public var threadCount: Int
 
@@ -23,6 +25,7 @@ public struct ToolPaths: Codable, Equatable, Sendable {
         iqtreePath: String = "",
         raxmlNGPath: String = "",
         blastBinDir: String = "",
+        hmmerBinDir: String = "",
         threadCount: Int = 0
     ) {
         self.mafftPath = mafftPath
@@ -33,11 +36,12 @@ public struct ToolPaths: Codable, Equatable, Sendable {
         self.iqtreePath = iqtreePath
         self.raxmlNGPath = raxmlNGPath
         self.blastBinDir = blastBinDir
+        self.hmmerBinDir = hmmerBinDir
         self.threadCount = max(0, threadCount)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case mafftPath, musclePath, clustaloPath, kalignPath, fastTreePath, iqtreePath, raxmlNGPath, blastBinDir, threadCount
+        case mafftPath, musclePath, clustaloPath, kalignPath, fastTreePath, iqtreePath, raxmlNGPath, blastBinDir, hmmerBinDir, threadCount
     }
 
     public init(from decoder: Decoder) throws {
@@ -50,7 +54,28 @@ public struct ToolPaths: Codable, Equatable, Sendable {
         self.iqtreePath = try c.decodeIfPresent(String.self, forKey: .iqtreePath) ?? ""
         self.raxmlNGPath = try c.decodeIfPresent(String.self, forKey: .raxmlNGPath) ?? ""
         self.blastBinDir = try c.decodeIfPresent(String.self, forKey: .blastBinDir) ?? ""
+        self.hmmerBinDir = try c.decodeIfPresent(String.self, forKey: .hmmerBinDir) ?? ""
         self.threadCount = max(0, try c.decodeIfPresent(Int.self, forKey: .threadCount) ?? 0)
+    }
+
+    /// 解析指定 HMMER 子程序（如 hmmsearch / hmmscan / hmmpress）的完整可执行路径
+    public func hmmerExecutablePath(for programName: String) -> String {
+        let trimmed = hmmerBinDir.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fm = FileManager.default
+        if !trimmed.isEmpty {
+            let candidate = (trimmed as NSString).appendingPathComponent(programName)
+            if fm.isExecutableFile(atPath: candidate) {
+                return candidate
+            }
+            if fm.isExecutableFile(atPath: trimmed) {
+                let parent = (trimmed as NSString).deletingLastPathComponent
+                let sibling = (parent as NSString).appendingPathComponent(programName)
+                if fm.isExecutableFile(atPath: sibling) {
+                    return sibling
+                }
+            }
+        }
+        return ToolDetector.findExecutable(candidates: [programName])
     }
 
     /// 解析指定 BLAST+ 子程序（如 blastn / blastp / makeblastdb）的完整可执行路径
@@ -115,6 +140,12 @@ public struct ToolPaths: Codable, Equatable, Sendable {
             if decoded.blastBinDir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || !FileManager.default.isExecutableFile(atPath: decoded.blastExecutablePath(for: "blastn")) {
                 decoded.blastBinDir = detected.blastBinDir
+            }
+            let detectedHMM = detected.hmmerExecutablePath(for: "hmmsearch")
+            let savedHMM = decoded.hmmerExecutablePath(for: "hmmsearch")
+            let preferredHMM = resolvePreferredPath(saved: savedHMM, detected: detectedHMM)
+            if !preferredHMM.isEmpty {
+                decoded.hmmerBinDir = (preferredHMM as NSString).deletingLastPathComponent
             }
             return decoded
         }
@@ -187,6 +218,35 @@ public enum ToolDetector {
         return nil
     }
 
+    /// 返回内置示例 Pfam HMM 模型目录（.app/Contents/Resources/HMMProfiles 或开发态 Resources/HMMProfiles）
+    public static func bundledHMMProfilesDirectory() -> String? {
+        let fm = FileManager.default
+        if let resDir = Bundle.main.resourceURL?.appendingPathComponent("HMMProfiles").path,
+           fm.fileExists(atPath: resDir) {
+            return resDir
+        }
+        let bundleFallback = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/HMMProfiles").path
+        if fm.fileExists(atPath: bundleFallback) {
+            return bundleFallback
+        }
+        let cwdFallback = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent("Resources/HMMProfiles").path
+        if fm.fileExists(atPath: cwdFallback) {
+            return cwdFallback
+        }
+        return nil
+    }
+
+    /// 列出所有内置公共示例 .hmm 模型文件
+    public static func bundledHMMProfileURLs() -> [URL] {
+        guard let dir = bundledHMMProfilesDirectory() else { return [] }
+        let fm = FileManager.default
+        guard let entries = try? fm.contentsOfDirectory(atPath: dir) else { return [] }
+        return entries
+            .filter { $0.lowercased().hasSuffix(".hmm") }
+            .sorted()
+            .map { URL(fileURLWithPath: dir).appendingPathComponent($0) }
+    }
+
     private static func candidateSearchDirs() -> [String] {
         var dirs: [String] = []
         if let bundled = bundledEnginesBinDirectory() {
@@ -238,6 +298,8 @@ public enum ToolDetector {
     public static func autoDetectPaths() -> ToolPaths {
         let blastnFound = findExecutable(candidates: ["blastn"])
         let blastDir = blastnFound.isEmpty ? "" : (blastnFound as NSString).deletingLastPathComponent
+        let hmmsearchFound = findExecutable(candidates: ["hmmsearch"])
+        let hmmerDir = hmmsearchFound.isEmpty ? "" : (hmmsearchFound as NSString).deletingLastPathComponent
         return ToolPaths(
             mafftPath: findExecutable(candidates: ["mafft"]),
             musclePath: findExecutable(candidates: ["muscle"]),
@@ -246,7 +308,8 @@ public enum ToolDetector {
             fastTreePath: findExecutable(candidates: ["FastTree", "fasttree"]),
             iqtreePath: findExecutable(candidates: ["iqtree3", "iqtree2", "iqtree"]),
             raxmlNGPath: findExecutable(candidates: ["raxml-ng"]),
-            blastBinDir: blastDir
+            blastBinDir: blastDir,
+            hmmerBinDir: hmmerDir
         )
     }
 
@@ -260,6 +323,7 @@ public enum ToolDetector {
             probeTool(name: "FastTree", path: paths.fastTreePath, args: ["-help"]),
             probeTool(name: "IQ-TREE", path: paths.iqtreePath, args: ["--version"]),
             probeTool(name: "RAxML-NG", path: paths.raxmlNGPath, args: ["--version"]),
+            probeTool(name: "HMMER", path: paths.hmmerExecutablePath(for: "hmmsearch"), args: ["-h"]),
             probeTool(name: "BLAST+", path: paths.blastExecutablePath(for: "blastn"), args: ["-version"])
         ]
     }
@@ -277,10 +341,16 @@ public enum ToolDetector {
         }
 
         let output = runQuickVersionCheck(executable: trimmed, arguments: args)
-        let combined = (output.stdout + "\n" + output.stderr)
+        let lines = (output.stdout + "\n" + output.stderr)
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first(where: { !$0.isEmpty }) ?? "Available"
+            .filter { !$0.isEmpty }
+        let combined: String
+        if name == "HMMER", let verLine = lines.first(where: { $0.contains("HMMER") }) {
+            combined = verLine.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+        } else {
+            combined = lines.first ?? "Available"
+        }
 
         let lower = combined.lowercased()
         let isV5 = (name == "MUSCLE") && (lower.contains("muscle 5") || lower.contains("v5.") || lower.contains("5."))

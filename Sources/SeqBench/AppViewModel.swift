@@ -32,6 +32,8 @@ public final class AppViewModel: ObservableObject {
     @Published public var showTreeSheet: Bool = false
     @Published public var showInterProSheet: Bool = false
     @Published public var showBlastSheet: Bool = false
+    @Published public var showHMMERSheet: Bool = false
+    @Published public var showMethodsSheet: Bool = false
     @Published public var alignSheetPreselectedIDs: Set<UUID> = []
     @Published public var treeSheetSourceAlignmentID: UUID?
     @Published public var appendTargetAlignmentID: UUID?
@@ -42,6 +44,13 @@ public final class AppViewModel: ObservableObject {
     @Published public var blastSheetPreselectedQueryIDs: Set<UUID> = []
     @Published public var blastSheetSubjectCandidates: [SequenceRecord] = []
     @Published public var blastSheetOwnerAlignmentID: UUID? = nil
+    @Published public var hmmerSheetCandidates: [SequenceRecord] = []
+    @Published public var hmmerSheetOwnerAlignmentID: UUID? = nil
+
+    // 本地 HMMER 结构域、GFF3 基因结构与分析溯源事件缓存
+    @Published public var hmmerReportsByAlignment: [UUID: HMMERReport] = [:]
+    @Published public var geneStructuresByAlignment: [UUID: GFF3ParseResult] = [:]
+    @Published public var provenanceEvents: [ProvenanceEvent] = []
 
     // 在线 EBI InterProScan 设置与结果缓存（默认关闭，用户显式开启后才可运行）
     @Published public var interProSettings: InterProSettings = InterProSettings.loadSaved() {
@@ -1551,6 +1560,136 @@ public final class AppViewModel: ObservableObject {
         saveText(txt, defaultName: "\(safe)_alignments.txt", allowedExtensions: ["txt"])
     }
 
+    // MARK: - 本地 HMMER 3 结构域扫描、GFF3 基因结构载入与溯源记录
+
+    public func recordProvenance(_ event: ProvenanceEvent) {
+        provenanceEvents.append(event)
+        hasUnsavedChanges = true
+        scheduleAutoSave()
+    }
+
+    public func openHMMERDialog(for alignment: AlignmentResult) {
+        hmmerSheetCandidates = alignment.sequences
+        hmmerSheetOwnerAlignmentID = alignment.id
+        showHMMERSheet = true
+    }
+
+    public func runHMMER(
+        sequences targetSequences: [SequenceRecord],
+        request: HMMERRequest,
+        ownerAlignmentID: UUID?
+    ) {
+        guard !isRunningJob else { return }
+        isRunningJob = true
+        jobTitle = t("本地 HMMER 结构域扫描 (\(request.mode.rawValue))", "Local HMMER Domain Search (\(request.mode.rawValue))")
+        jobLogLines = []
+
+        activeTask = Task {
+            do {
+                let report = try await HMMERRunner.run(
+                    sequences: targetSequences,
+                    request: request
+                ) { line in
+                    Task { @MainActor in
+                        self.appendJobLog(line)
+                    }
+                }
+                if let alignID = ownerAlignmentID {
+                    self.hmmerReportsByAlignment[alignID] = report
+                    self.activeAlignmentTab = .geneFamily
+                }
+                self.recordProvenance(
+                    ProvenanceEvent(
+                        category: .hmmer,
+                        toolName: "HMMER (\(report.mode.rawValue))",
+                        toolVersion: report.hmmerVersion,
+                        isBundled: self.toolStatus(named: "HMMER")?.isBundled ?? true,
+                        parameters: [
+                            "profiles": report.hmmProfileNames.joined(separator: ", "),
+                            "threshold": report.thresholdSummary,
+                            "threads": "\(ToolPaths.resolvedThreadCount(request.threads))"
+                        ],
+                        inputSummary: "\(targetSequences.count) sequences",
+                        outputSummary: "\(report.hits.count) domain hits across \(report.matchedSequenceCount) sequences",
+                        citationKeys: ["hmmer"]
+                    )
+                )
+                self.finishJob()
+                self.showToast(self.t(
+                    "HMMER 完成：检出 \(report.hits.count) 个结构域（覆盖 \(report.matchedSequenceCount) 条序列）",
+                    "HMMER completed: \(report.hits.count) domains across \(report.matchedSequenceCount) sequences"
+                ))
+            } catch {
+                self.finishJob()
+                self.presentLocalizedError(error)
+            }
+        }
+    }
+
+    public func openGFF3Panel(for alignmentID: UUID) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [
+            UTType(filenameExtension: "gff3") ?? .plainText,
+            UTType(filenameExtension: "gff") ?? .plainText,
+            UTType(filenameExtension: "gz") ?? .gzip,
+            .data
+        ]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        let targetSeqNames: Set<String>? = alignment(for: alignmentID).map { Set($0.sequences.map(\.name)) }
+        isLoadingFiles = true
+        loadingStatusText = t("正在解析 GFF3 基因结构...", "Parsing GFF3 gene structures...")
+
+        Task {
+            do {
+                let parsed = try await Task.detached(priority: .userInitiated) {
+                    try GFF3Parser.parse(url: url, filterIDs: targetSeqNames)
+                }.value
+                self.geneStructuresByAlignment[alignmentID] = parsed
+                self.recordProvenance(
+                    ProvenanceEvent(
+                        category: .gff3,
+                        toolName: "SeqBench GFF3 Parser",
+                        toolVersion: "SeqBench",
+                        isBundled: true,
+                        parameters: ["source": parsed.sourceFileName],
+                        inputSummary: parsed.sourceFileName,
+                        outputSummary: "\(parsed.totalGenesParsed) genes (\(parsed.records.count) transcripts)"
+                    )
+                )
+                self.isLoadingFiles = false
+                self.loadingStatusText = ""
+                self.activeAlignmentTab = .geneFamily
+                self.showToast(self.t(
+                    "已载入 GFF3：匹配 \(parsed.totalGenesParsed) 个基因结构",
+                    "Loaded GFF3: \(parsed.totalGenesParsed) gene models"
+                ))
+            } catch {
+                self.isLoadingFiles = false
+                self.loadingStatusText = ""
+                self.presentLocalizedError(error)
+            }
+        }
+    }
+
+    public func importHMMERHitsAsFeatures(report: HMMERReport) {
+        var addedCount = 0
+        for idx in sequences.indices {
+            let feats = report.toSequenceFeatures(for: sequences[idx].id)
+            if !feats.isEmpty {
+                sequences[idx].features.append(contentsOf: feats)
+                sequenceByID[sequences[idx].id] = sequences[idx]
+                addedCount += feats.count
+            }
+        }
+        hasUnsavedChanges = true
+        scheduleAutoSave()
+        showToast(t("已导入 \(addedCount) 条 HMMER 结构域特征", "Imported \(addedCount) HMMER domain features"))
+    }
+
     private func appendJobLog(_ line: String) {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -1650,6 +1789,8 @@ public final class AppViewModel: ObservableObject {
         let iprSeq = Dictionary(uniqueKeysWithValues: interProAnalysesBySequence.map { ($0.key.uuidString, $0.value) })
         let blastAlign = Dictionary(uniqueKeysWithValues: blastReportsByAlignment.map { ($0.key.uuidString, $0.value) })
         let blastSeq = Dictionary(uniqueKeysWithValues: blastReportsBySequence.map { ($0.key.uuidString, $0.value) })
+        let hmmerAlign = Dictionary(uniqueKeysWithValues: hmmerReportsByAlignment.map { ($0.key.uuidString, $0.value) })
+        let gffAlign = Dictionary(uniqueKeysWithValues: geneStructuresByAlignment.map { ($0.key.uuidString, $0.value) })
         let fileMap = openedFileSelections.mapValues { toSelectionSnapshot($0) }
 
         return WorkspaceSnapshot(
@@ -1662,6 +1803,9 @@ public final class AppViewModel: ObservableObject {
             interProAnalysesBySequence: iprSeq,
             blastReportsByAlignment: blastAlign,
             blastReportsBySequence: blastSeq,
+            hmmerReportsByAlignment: hmmerAlign,
+            geneStructuresByAlignment: gffAlign,
+            provenanceEvents: provenanceEvents,
             selection: toSelectionSnapshot(selection),
             activeAlignmentTabRaw: activeAlignmentTab.rawValue,
             alignmentDisplayFrame: displayFrame,
@@ -1699,6 +1843,13 @@ public final class AppViewModel: ObservableObject {
         blastReportsBySequence = Dictionary(uniqueKeysWithValues: snapshot.blastReportsBySequence.compactMap { k, v in
             UUID(uuidString: k).map { ($0, v) }
         })
+        hmmerReportsByAlignment = Dictionary(uniqueKeysWithValues: snapshot.hmmerReportsByAlignment.compactMap { k, v in
+            UUID(uuidString: k).map { ($0, v) }
+        })
+        geneStructuresByAlignment = Dictionary(uniqueKeysWithValues: snapshot.geneStructuresByAlignment.compactMap { k, v in
+            UUID(uuidString: k).map { ($0, v) }
+        })
+        provenanceEvents = snapshot.provenanceEvents
 
         openedFileSelections = snapshot.openedFileMap.mapValues { fromSelectionSnapshot($0) }
         alignmentGeneticCode = snapshot.alignmentGeneticCode

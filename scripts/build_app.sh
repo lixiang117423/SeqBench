@@ -4,7 +4,7 @@ set -euo pipefail
 # SeqBench 原生 macOS .app 打包脚本（含 AppIcon.icns 与完整 UTI 默认应用关联；禁 rm / 禁 /tmp）
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-VERSION="${VERSION:-0.5.8}"
+VERSION="${VERSION:-0.6.0}"
 BREW_PREFIX="$(brew --prefix 2>/dev/null || echo /opt/homebrew)"
 BUILD_DIR="${PROJECT_DIR}/build"
 APP_BUNDLE="${BUILD_DIR}/SeqBench.app"
@@ -71,7 +71,7 @@ cat > "${CONTENTS_DIR}/Info.plist" << EOF
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>15</string>
+    <string>16</string>
     <key>DTSDKName</key>
     <string>macosx${SDK_VER}</string>
     <key>DTSDKBuild</key>
@@ -296,14 +296,26 @@ ENGINES_LIB="${ENGINES_DIR}/lib"
 ENGINES_MAFFT_LIBEXEC="${ENGINES_DIR}/libexec/mafft"
 mkdir -p "${ENGINES_BIN}" "${ENGINES_LIB}" "${ENGINES_MAFFT_LIBEXEC}"
 
-# 1. 复制 MUSCLE 5 / FastTree / Clustal Omega / IQ-TREE 3 / Kalign 4 / RAxML-NG 2
+# 1. 复制 MUSCLE 5 / FastTree / Clustal Omega / IQ-TREE 3 / Kalign 4 / RAxML-NG 2 / HMMER 3.4
 cp -Lf "${BREW_PREFIX}/bin/muscle" "${ENGINES_BIN}/muscle"
 cp -Lf "${BREW_PREFIX}/bin/FastTree" "${ENGINES_BIN}/FastTree"
 cp -Lf "${BREW_PREFIX}/bin/clustalo" "${ENGINES_BIN}/clustalo"
 cp -Lf "${BREW_PREFIX}/bin/iqtree3" "${ENGINES_BIN}/iqtree3"
 cp -Lf "${ASSET_RESOURCES}/Engines-arm64/kalign" "${ENGINES_BIN}/kalign"
 cp -Lf "${ASSET_RESOURCES}/Engines-arm64/raxml-ng" "${ENGINES_BIN}/raxml-ng"
-chmod u+w,a+x "${ENGINES_BIN}/muscle" "${ENGINES_BIN}/FastTree" "${ENGINES_BIN}/clustalo" "${ENGINES_BIN}/iqtree3" "${ENGINES_BIN}/kalign" "${ENGINES_BIN}/raxml-ng"
+cp -Lf "${BREW_PREFIX}/bin/hmmsearch" "${ENGINES_BIN}/hmmsearch"
+cp -Lf "${BREW_PREFIX}/bin/hmmscan" "${ENGINES_BIN}/hmmscan"
+cp -Lf "${BREW_PREFIX}/bin/hmmpress" "${ENGINES_BIN}/hmmpress"
+chmod u+w,a+x "${ENGINES_BIN}/muscle" "${ENGINES_BIN}/FastTree" "${ENGINES_BIN}/clustalo" "${ENGINES_BIN}/iqtree3" "${ENGINES_BIN}/kalign" "${ENGINES_BIN}/raxml-ng" "${ENGINES_BIN}/hmmsearch" "${ENGINES_BIN}/hmmscan" "${ENGINES_BIN}/hmmpress"
+
+# 1b. 复制内置公开 Pfam 示例 HMM 模型与第三方协议声明
+if [ -d "${ASSET_RESOURCES}/HMMProfiles" ]; then
+    mkdir -p "${RESOURCES_DIR}/HMMProfiles"
+    cp -f "${ASSET_RESOURCES}/HMMProfiles"/*.hmm "${RESOURCES_DIR}/HMMProfiles/" 2>/dev/null || true
+fi
+if [ -f "${PROJECT_DIR}/THIRD_PARTY_LICENSES.md" ]; then
+    cp -f "${PROJECT_DIR}/THIRD_PARTY_LICENSES.md" "${RESOURCES_DIR}/THIRD_PARTY_LICENSES.md"
+fi
 
 # 2. 复制并便携化 MAFFT 主脚本与 libexec 全部助手程序
 cp -Lf "${BREW_PREFIX}/bin/mafft" "${ENGINES_BIN}/mafft"

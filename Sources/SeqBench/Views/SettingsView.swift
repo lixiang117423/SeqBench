@@ -154,6 +154,11 @@ struct SettingsView: View {
                     status: viewModel.toolStatuses.first { $0.name == "RAxML-NG" }
                 )
                 toolRow(
+                    title: "HMMER 3.4 (bin dir: hmmsearch / hmmscan / hmmpress)",
+                    path: $viewModel.toolPaths.hmmerBinDir,
+                    status: viewModel.toolStatuses.first { $0.name == "HMMER" }
+                )
+                toolRow(
                     title: "BLAST+ (bin dir: blastn / blastp / makeblastdb)",
                     path: $viewModel.toolPaths.blastBinDir,
                     status: viewModel.toolStatuses.first { $0.name == "BLAST+" }
@@ -172,8 +177,8 @@ struct SettingsView: View {
                     Spacer()
                 }
                 Text(viewModel.t(
-                    "全部 7 个外部引擎（MAFFT、MUSCLE 5、Clustal Omega、Kalign 4、FastTree、IQ-TREE 3、RAxML-NG 2）均已随 SeqBench.app 内嵌打包（Apple Silicon 零依赖）；运行临时目录固定位于 ~/tmp/seqbench/。",
-                    "All 7 engines (MAFFT, MUSCLE 5, Clustal Omega, Kalign 4, FastTree, IQ-TREE 3, RAxML-NG 2) are bundled inside SeqBench.app for zero-setup Apple Silicon portability. Scratch files live under ~/tmp/seqbench/."
+                    "全部 10 个核心引擎（MAFFT、MUSCLE 5、Clustal Omega、Kalign 4、FastTree、IQ-TREE 3、RAxML-NG 2、HMMER 3.4 hmmsearch/hmmscan/hmmpress）均已随 SeqBench.app 内嵌打包（Apple Silicon 零依赖）；运行临时目录固定位于 ~/tmp/seqbench/。",
+                    "All 10 bundled binaries (MAFFT, MUSCLE 5, Clustal Omega, Kalign 4, FastTree, IQ-TREE 3, RAxML-NG 2, and HMMER 3.4 hmmsearch/hmmscan/hmmpress) ship inside SeqBench.app for zero-setup Apple Silicon portability. Scratch files live under ~/tmp/seqbench/."
                 ))
                     .font(.caption)
                     .foregroundStyle(.secondary)

@@ -37,7 +37,7 @@ public struct RecentWorkspaceEntry: Identifiable, Codable, Hashable, Sendable {
 
 /// SeqBench 完整工作区快照（支持自动会话恢复与便携式 `.seqbench` 项目文件）
 public struct WorkspaceSnapshot: Codable, Sendable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public let schemaVersion: Int
     public let savedAt: Date
@@ -49,6 +49,9 @@ public struct WorkspaceSnapshot: Codable, Sendable {
     public let interProAnalysesBySequence: [String: InterProSequenceAnalysis]
     public let blastReportsByAlignment: [String: BlastReport]
     public let blastReportsBySequence: [String: BlastReport]
+    public let hmmerReportsByAlignment: [String: HMMERReport]
+    public let geneStructuresByAlignment: [String: GFF3ParseResult]
+    public let provenanceEvents: [ProvenanceEvent]
     public let selection: WorkspaceSelectionSnapshot
     public let activeAlignmentTabRaw: String
     /// nil 表示原始核酸/蛋白视图；1/2/3 表示 DNA 原地翻译蛋白阅读框
@@ -67,6 +70,9 @@ public struct WorkspaceSnapshot: Codable, Sendable {
         interProAnalysesBySequence: [String: InterProSequenceAnalysis] = [:],
         blastReportsByAlignment: [String: BlastReport] = [:],
         blastReportsBySequence: [String: BlastReport] = [:],
+        hmmerReportsByAlignment: [String: HMMERReport] = [:],
+        geneStructuresByAlignment: [String: GFF3ParseResult] = [:],
+        provenanceEvents: [ProvenanceEvent] = [],
         selection: WorkspaceSelectionSnapshot = .welcome,
         activeAlignmentTabRaw: String = "Editor",
         alignmentDisplayFrame: Int? = nil,
@@ -83,11 +89,44 @@ public struct WorkspaceSnapshot: Codable, Sendable {
         self.interProAnalysesBySequence = interProAnalysesBySequence
         self.blastReportsByAlignment = blastReportsByAlignment
         self.blastReportsBySequence = blastReportsBySequence
+        self.hmmerReportsByAlignment = hmmerReportsByAlignment
+        self.geneStructuresByAlignment = geneStructuresByAlignment
+        self.provenanceEvents = provenanceEvents
         self.selection = selection
         self.activeAlignmentTabRaw = activeAlignmentTabRaw
         self.alignmentDisplayFrame = alignmentDisplayFrame
         self.alignmentGeneticCode = alignmentGeneticCode
         self.openedFileMap = openedFileMap
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, savedAt, workspaceName, sequences, alignments, trees
+        case interProReportsByAlignment, interProAnalysesBySequence
+        case blastReportsByAlignment, blastReportsBySequence
+        case hmmerReportsByAlignment, geneStructuresByAlignment, provenanceEvents
+        case selection, activeAlignmentTabRaw, alignmentDisplayFrame, alignmentGeneticCode, openedFileMap
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        self.savedAt = try c.decodeIfPresent(Date.self, forKey: .savedAt) ?? Date()
+        self.workspaceName = try c.decodeIfPresent(String.self, forKey: .workspaceName) ?? ""
+        self.sequences = try c.decodeIfPresent([SequenceRecord].self, forKey: .sequences) ?? []
+        self.alignments = try c.decodeIfPresent([AlignmentResult].self, forKey: .alignments) ?? []
+        self.trees = try c.decodeIfPresent([TreeResult].self, forKey: .trees) ?? []
+        self.interProReportsByAlignment = try c.decodeIfPresent([String: InterProWorkspaceReport].self, forKey: .interProReportsByAlignment) ?? [:]
+        self.interProAnalysesBySequence = try c.decodeIfPresent([String: InterProSequenceAnalysis].self, forKey: .interProAnalysesBySequence) ?? [:]
+        self.blastReportsByAlignment = try c.decodeIfPresent([String: BlastReport].self, forKey: .blastReportsByAlignment) ?? [:]
+        self.blastReportsBySequence = try c.decodeIfPresent([String: BlastReport].self, forKey: .blastReportsBySequence) ?? [:]
+        self.hmmerReportsByAlignment = try c.decodeIfPresent([String: HMMERReport].self, forKey: .hmmerReportsByAlignment) ?? [:]
+        self.geneStructuresByAlignment = try c.decodeIfPresent([String: GFF3ParseResult].self, forKey: .geneStructuresByAlignment) ?? [:]
+        self.provenanceEvents = try c.decodeIfPresent([ProvenanceEvent].self, forKey: .provenanceEvents) ?? []
+        self.selection = try c.decodeIfPresent(WorkspaceSelectionSnapshot.self, forKey: .selection) ?? .welcome
+        self.activeAlignmentTabRaw = try c.decodeIfPresent(String.self, forKey: .activeAlignmentTabRaw) ?? "Editor"
+        self.alignmentDisplayFrame = try c.decodeIfPresent(Int.self, forKey: .alignmentDisplayFrame)
+        self.alignmentGeneticCode = try c.decodeIfPresent(GeneticCodeTable.self, forKey: .alignmentGeneticCode) ?? .standard
+        self.openedFileMap = try c.decodeIfPresent([String: WorkspaceSelectionSnapshot].self, forKey: .openedFileMap) ?? [:]
     }
 
     public var isEmpty: Bool {

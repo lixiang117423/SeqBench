@@ -125,6 +125,14 @@ struct ContentView: View {
                     .disabled(viewModel.sequences.isEmpty || viewModel.isRunningJob)
                     .help(viewModel.t("运行本地或 NCBI 在线 BLAST 搜索", "Run Local or Online NCBI BLAST Search"))
 
+                    Button {
+                        viewModel.showMethodsSheet = true
+                    } label: {
+                        Label(viewModel.t("方法", "Methods"), systemImage: "doc.plaintext")
+                    }
+                    .disabled(!viewModel.hasWorkspaceContent)
+                    .help(viewModel.t("一键导出可投稿 Methods 段落、溯源表与 BibTeX", "Export Methods Paragraph, Provenance Table & BibTeX"))
+
                     Menu {
                         ForEach(AppLanguage.allCases) { lang in
                             Button {
@@ -180,6 +188,12 @@ struct ContentView: View {
         }
         .sheet(isPresented: $viewModel.showBlastSheet) {
             RunBlastSheet(viewModel: viewModel)
+        }
+        .sheet(isPresented: $viewModel.showHMMERSheet) {
+            RunHMMERSheet(viewModel: viewModel)
+        }
+        .sheet(isPresented: $viewModel.showMethodsSheet) {
+            MethodsProvenanceSheet(viewModel: viewModel)
         }
         .alert("SeqBench", isPresented: $viewModel.showAlert) {
             Button(viewModel.t("确定", "OK"), role: .cancel) {}

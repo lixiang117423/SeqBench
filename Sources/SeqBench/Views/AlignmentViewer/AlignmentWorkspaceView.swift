@@ -7,6 +7,7 @@ public enum AlignmentWorkspaceTab: String, CaseIterable, Identifiable {
     case editor = "Editor"
     case matrix = "Matrix"
     case tree = "Tree"
+    case geneFamily = "GeneFamily"
     case properties = "Properties"
     case cloning = "Cloning"
     case domains = "Domains"
@@ -20,6 +21,7 @@ public enum AlignmentWorkspaceTab: String, CaseIterable, Identifiable {
         case .editor: return lang.t("编辑器", "Editor")
         case .matrix: return lang.t("相似度矩阵", "Matrix")
         case .tree: return lang.t("进化树", "Tree")
+        case .geneFamily: return lang.t("三联图", "Gene Family")
         case .properties: return lang.t("理化性质", "Properties")
         case .cloning: return lang.t("酶切与引物", "Digest & Primers")
         case .domains: return lang.t("结构域", "Domains")
@@ -117,7 +119,7 @@ struct AlignmentWorkspaceView: View {
 
     /// 默认显示核心工作区标签页（含理化性质与核酸酶切/引物）；开启结构域或产生 BLAST 结果后自动显示对应标签页
     private var visibleTabs: [AlignmentWorkspaceTab] {
-        var tabs: [AlignmentWorkspaceTab] = [.editor, .matrix, .tree, .properties]
+        var tabs: [AlignmentWorkspaceTab] = [.editor, .matrix, .tree, .geneFamily, .properties]
         if alignment.sequenceType.isNucleic {
             tabs.append(.cloning)
         }
@@ -196,6 +198,7 @@ struct AlignmentWorkspaceView: View {
                                         .font(.system(size: 13, weight: isActive ? .semibold : .medium))
                                         .lineLimit(1)
                                     if (tab == .tree && linkedTree != nil)
+                                        || (tab == .geneFamily && (viewModel.hmmerReportsByAlignment[alignment.id] != nil || viewModel.geneStructuresByAlignment[alignment.id] != nil))
                                         || (tab == .domains && linkedInterProReport != nil)
                                         || (tab == .blast && linkedBlastReport != nil) {
                                         Circle()
@@ -570,6 +573,10 @@ struct AlignmentWorkspaceView: View {
                             viewModel.exportBatchProtParamTSV(records: activeAlignment.sequences, baseName: alignment.name)
                         }
                     }
+                    Divider()
+                    Button(viewModel.t("导出 Methods 与分析溯源...", "Export Methods & Provenance...")) {
+                        viewModel.showMethodsSheet = true
+                    }
                 } label: {
                     Label(viewModel.t("导出", "Export"), systemImage: "square.and.arrow.up")
                 }
@@ -636,6 +643,8 @@ struct AlignmentWorkspaceView: View {
             PairwiseMatrixView(viewModel: viewModel, alignment: activeAlignment)
         case .tree:
             embeddedTreeTab
+        case .geneFamily:
+            GeneFamilyFigureView(viewModel: viewModel, alignment: alignment)
         case .properties:
             AlignmentPropertiesTabView(
                 viewModel: viewModel,
@@ -940,6 +949,7 @@ struct AlignmentWorkspaceView: View {
         case .editor: return "square.grid.3x3"
         case .matrix: return "tablecells"
         case .tree: return "point.3.connected.trianglepath.dotted"
+        case .geneFamily: return "chart.bar.doc.horizontal"
         case .properties: return "chart.xyaxis.line"
         case .cloning: return "scissors"
         case .domains: return "puzzlepiece.extension"

@@ -126,10 +126,11 @@ final class SequenceDocumentNSView: NSView {
         selectionRange: ClosedRange<Int>?
     ) {
         let seqChanged = (self.record?.id != record.id || self.record?.length != record.length || self.record?.rawSequence != record.rawSequence)
+        let featuresChanged = (self.record?.features != record.features)
         let configChanged = (self.config != config)
         let hitsChanged = (self.searchHits.count != searchHits.count || self.activeHitIndex != activeHitIndex)
         let selChanged = (self.selectionRange != selectionRange)
-        guard seqChanged || configChanged || hitsChanged || selChanged else { return }
+        guard seqChanged || featuresChanged || configChanged || hitsChanged || selChanged else { return }
 
         let transChanged = seqChanged
             || self.config.translationMode != config.translationMode
@@ -149,7 +150,7 @@ final class SequenceDocumentNSView: NSView {
             rebuildTranslations()
         }
 
-        if seqChanged || configChanged {
+        if seqChanged || featuresChanged || configChanged {
             recalculateLayout()
         }
         needsDisplay = true

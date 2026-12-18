@@ -190,8 +190,28 @@ struct InspectorSidebarView: View {
                 LabeledContent(viewModel.t("名称", "Name"), value: record.name)
                 LabeledContent(viewModel.t("类型", "Type"), value: record.type.localizedName(viewModel.language))
                 LabeledContent(viewModel.t("长度", "Length"), value: "\(record.ungappedLength) \(record.type.unitLabel)")
-                if let gc = record.gcContent {
-                    LabeledContent(viewModel.t("GC 含量", "GC Content"), value: String(format: "%.2f%%", gc * 100))
+                if record.type.isNucleic {
+                    let nuc = NucleicPropertiesEngine.analyze(record)
+                    if let gc = record.gcContent {
+                        LabeledContent(viewModel.t("GC 含量", "GC Content"), value: String(format: "%.2f%%", gc * 100))
+                    }
+                    LabeledContent(
+                        viewModel.t("拓扑结构", "Topology"),
+                        value: nuc.detectedCircular ? viewModel.t("环状质粒", "Circular") : viewModel.t("线性", "Linear")
+                    )
+                    LabeledContent(
+                        nuc.isRNA ? viewModel.t("ssRNA 分子量", "ssRNA MW") : viewModel.t("dsDNA 分子量", "dsDNA MW"),
+                        value: String(format: "%.2f kDa", nuc.isRNA ? nuc.ssMWKDa : nuc.dsMWKDa)
+                    )
+                } else {
+                    let prot = ProteinPropertiesEngine.analyze(record)
+                    LabeledContent(viewModel.t("分子量", "MW"), value: String(format: "%.2f kDa", prot.molecularWeightKDa))
+                    LabeledContent(viewModel.t("等电点 (pI)", "Theoretical pI"), value: String(format: "%.2f", prot.theoreticalPI))
+                    LabeledContent(
+                        viewModel.t("不稳定指数", "Instability"),
+                        value: String(format: "%.1f (%@)", prot.instabilityIndex, prot.isStable ? viewModel.t("稳定", "Stable") : viewModel.t("不稳定", "Unstable"))
+                    )
+                    LabeledContent("GRAVY", value: String(format: "%.3f", prot.gravy))
                 }
                 if !record.description.isEmpty {
                     Text(record.description)

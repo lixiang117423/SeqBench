@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased (2026-12-18 17:09)
+- **Workspace Persistence & Portable `.seqbench` Project Files (macOS)**:
+  - Added `WorkspaceSnapshot` & zlib-compressed `WorkspaceArchiveCodec` (`Sources/SeqBenchCore/IO/WorkspaceSnapshot.swift`) with magic header (`SQBW01\n`) and plain-JSON fallback.
+  - Added automatic debounced (1.2 s) and on-quit (`applicationWillTerminate`) session persistence to `~/Library/Application Support/SeqBench/last_session.seqbench` with automatic startup restore (sequences, alignments, trees, features, InterPro/BLAST caches, active tab & in-place translation frame).
+  - Added explicit Save (`⌘S`), Save As (`⌘⇧S`), Open (`⌘⇧O` / `⌘O` / drag-and-drop), New Empty Workspace (`⌘N`, with confirmation and zero deletion of user disk files), toolbar Save button, sidebar workspace status/menu bar (positioned cleanly below the titlebar divider), and Recent Workspaces in File menu & Welcome view.
+- **Physicochemical Properties & Molecular Cloning Suite (macOS Native, Pure Swift Offline)**:
+  - **ExPASy ProtParam + Hydropathy (`ProteinPropertiesEngine`)**: Molecular Weight (Da/kDa), Bjellqvist pI with exact N-/C-terminal pK overrides, Guruprasad (1990) 20×20 DIWV Instability Index, Ikai Aliphatic Index, GRAVY, Pace 280 nm Extinction Coefficient (reduced & cystines), molecular formula, 20-AA composition, Kyte-Doolittle sliding-window profile (vector PDF/SVG/4x PNG export), and 1-click batch Table 1 TSV export.
+  - **Nucleic Properties & CpG Islands (`NucleicPropertiesEngine`)**: Base composition, ss/dsDNA & ssRNA MW, prefix-sum GC%/GC-Skew sliding window plot, Gardiner-Garden & Frommer (1987) CpG island detector, and 1-click import as `CpG_island` sequence features.
+  - **NEB Restriction Digest & Virtual Agarose Gel (`RestrictionEngine`)**: 170+ curated NEB Type II enzymes (6-cutters, 8-cutters, Golden Gate Type IIS `BsaI`/`BsmBI`/`BbsI`/`SapI`, 4/5-cutters), linear & circular plasmid topology (auto-detected from SnapGene `.dna`), multi-enzyme digest simulation, multi-lane virtual agarose gel (`1 kb Plus` / `100 bp` / `λ-HindIII`, `0.8%–2.0%`, Lab Dark & Publication Light themes, PDF/SVG/4x PNG export), and fragment table.
+  - **PCR / RT-qPCR Primer Designer & Checker (`PrimerDesignEngine`)**: SantaLucia (1998) unified nearest-neighbor + Owczarzy (2004/2008) Na⁺/Mg²⁺/dNTP salt-corrected Tm, Hairpin / Self-Dimer / Hetero-Dimer ΔG37°C with ASCII pairing diagrams, 12-mer 3'-end off-target risk check, Standard PCR / RT-qPCR / Flanking presets, template binding scanner, and 1-click import as `primer_bind` features.
+  - Integrated into both single-sequence (`SequenceWorkspaceView` + `InspectorSidebarView`) and multi-sequence (`AlignmentWorkspaceView` `理化性质` & `酶切与引物` tabs with live DNA ↔ in-place protein translation sync) workspaces; fixed `SequenceCanvasView` feature-change redraw and safe-area inset layout.
+  - Expanded `SeqBenchCoreTests` with `MolecularCloningTests` & `WorkspacePersistenceTests` (**52/52 passing**, 0 warnings).
+
 ## v0.5.7 (2026-12-18 16:10)
 - **Native macOS BLAST Suite (Local Selected-Sequence / Local DB BLAST + Opt-In NCBI Online BLAST + NCBI Web-Style Results UI)**:
   - Added auto-detection of local NCBI BLAST+ (`blastBinDir`: `blastn`, `blastp`, `blastx`, `tblastn`, `tblastx`, `makeblastdb`) in `ToolPaths` & `ToolDetector` (backward-compatible decoding, surfaced in `SettingsView`).

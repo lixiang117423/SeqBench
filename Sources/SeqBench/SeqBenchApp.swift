@@ -15,6 +15,7 @@ final class SeqBenchAppDelegate: NSObject, NSApplicationDelegate {
     var onTriggerFind: (() -> Void)?
     var onTriggerCopy: (() -> Bool)?
     var onTriggerPaste: (() -> Bool)?
+    var onWillTerminate: (() -> Void)?
     private var pendingURLs: [URL] = []
     private var recentOpenTimestamps: [String: Date] = [:]
     private var windowObserver: NSObjectProtocol?
@@ -82,6 +83,10 @@ final class SeqBenchAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        onWillTerminate?()
+    }
+
     deinit {
         if let obs = windowObserver { NotificationCenter.default.removeObserver(obs) }
         if let mon = keyMonitor { NSEvent.removeMonitor(mon) }
@@ -145,6 +150,11 @@ struct SeqBenchApp: App {
                             viewModel.pasteFromClipboard()
                         }
                     }
+                    appDelegate.onWillTerminate = {
+                        MainActor.assumeIsolated {
+                            viewModel.flushAutoSaveSync()
+                        }
+                    }
                 }
         }
         .defaultSize(width: 1280, height: 820)
@@ -152,6 +162,44 @@ struct SeqBenchApp: App {
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             CommandGroup(replacing: .newItem) {
+                Button(viewModel.t("新建空白工作区", "New Empty Workspace")) {
+                    viewModel.requestNewEmptyWorkspace()
+                }
+                .keyboardShortcut("n", modifiers: .command)
+
+                Button(viewModel.t("打开工作区 (.seqbench)...", "Open Workspace (.seqbench)...")) {
+                    viewModel.openWorkspacePanel()
+                }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+
+                Menu(viewModel.t("最近打开的工作区", "Open Recent Workspace")) {
+                    if viewModel.recentWorkspaces.isEmpty {
+                        Text(viewModel.t("暂无记录", "No Recent Workspaces"))
+                    } else {
+                        ForEach(viewModel.recentWorkspaces) { item in
+                            Button("\(item.name) (\(item.sequenceCount) seqs)") {
+                                viewModel.loadWorkspace(from: URL(fileURLWithPath: item.path))
+                            }
+                        }
+                    }
+                }
+
+                Divider()
+
+                Button(viewModel.t("保存工作区", "Save Workspace")) {
+                    viewModel.saveWorkspace()
+                }
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(!viewModel.hasWorkspaceContent)
+
+                Button(viewModel.t("另存为工作区...", "Save Workspace As...")) {
+                    viewModel.saveWorkspaceAs()
+                }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(!viewModel.hasWorkspaceContent)
+
+                Divider()
+
                 Button(viewModel.t("打开序列 / 进化树文件...", "Open Sequence / Tree Files...")) {
                     viewModel.openFilesPanel()
                 }

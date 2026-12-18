@@ -19,10 +19,63 @@ struct SidebarView: View {
                 Text(viewModel.t("文件与工作区", "Files & Workspaces"))
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Spacer()
             }
-            .padding(.horizontal, 14)
+            .padding(.leading, 14)
+            .padding(.trailing, 48)
             .frame(height: 48)
+
+            Divider()
+                .opacity(0.45)
+
+            HStack(spacing: 6) {
+                Image(systemName: viewModel.currentWorkspaceURL != nil ? "doc.zipper" : "clock.arrow.circlepath")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(viewModel.currentWorkspaceName.isEmpty
+                         ? viewModel.t("自动会话", "Auto Session")
+                         : viewModel.currentWorkspaceName)
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if let savedAt = viewModel.lastSavedAt, viewModel.hasWorkspaceContent {
+                        Text(viewModel.currentWorkspaceURL != nil
+                             ? viewModel.t("已保存 · \(savedAt.formatted(date: .omitted, time: .shortened))", "Saved · \(savedAt.formatted(date: .omitted, time: .shortened))")
+                             : viewModel.t("已自动保存 · \(savedAt.formatted(date: .omitted, time: .shortened))", "Auto-saved · \(savedAt.formatted(date: .omitted, time: .shortened))"))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                Spacer(minLength: 4)
+                Menu {
+                    Button(viewModel.t("保存工作区 (⌘S)", "Save Workspace (⌘S)")) {
+                        viewModel.saveWorkspace()
+                    }
+                    .disabled(!viewModel.hasWorkspaceContent)
+                    Button(viewModel.t("另存为 .seqbench...", "Save Workspace As...")) {
+                        viewModel.saveWorkspaceAs()
+                    }
+                    .disabled(!viewModel.hasWorkspaceContent)
+                    Button(viewModel.t("打开工作区...", "Open Workspace...")) {
+                        viewModel.openWorkspacePanel()
+                    }
+                    Divider()
+                    Button(viewModel.t("新建空白工作区 (⌘N)", "New Empty Workspace (⌘N)")) {
+                        viewModel.requestNewEmptyWorkspace()
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(.secondary)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help(viewModel.t("工作区保存、打开与新建", "Save, Open, or New Workspace"))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
 
             Divider()
                 .opacity(0.45)
@@ -72,6 +125,11 @@ struct SidebarView: View {
                         Button(viewModel.t("导出 Clustal (.aln)...", "Export Clustal (.aln)...")) {
                             let clustal = AlignmentExporter.toClustal(aln)
                             viewModel.saveText(clustal, defaultName: "\(aln.name).aln", allowedExtensions: ["aln"])
+                        }
+                        if aln.sequenceType == .protein {
+                            Button(viewModel.t("导出蛋白理化性质表 (ProtParam .tsv)...", "Export Protein Properties (ProtParam .tsv)...")) {
+                                viewModel.exportBatchProtParamTSV(records: aln.sequences, baseName: aln.name)
+                            }
                         }
                         Divider()
                         Button(viewModel.t("移出工作区", "Remove Workspace"), role: .destructive) {

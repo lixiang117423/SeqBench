@@ -79,7 +79,20 @@ struct ContentView: View {
                     } label: {
                         Label(viewModel.t("打开", "Open"), systemImage: "folder")
                     }
-                    .help(viewModel.t("打开 FASTA、GenBank 或 Newick 文件 (⌘O)", "Open FASTA, GenBank, or Newick files (⌘O)"))
+                    .help(viewModel.t("打开 FASTA、GenBank、SnapGene、Newick 或 .seqbench 工作区 (⌘O)", "Open FASTA, GenBank, SnapGene, Newick, or .seqbench Workspace (⌘O)"))
+
+                    Button {
+                        viewModel.saveWorkspace()
+                    } label: {
+                        Label(
+                            viewModel.t("保存", "Save"),
+                            systemImage: viewModel.hasUnsavedChanges ? "tray.and.arrow.down.fill" : "square.and.arrow.down"
+                        )
+                    }
+                    .disabled(!viewModel.hasWorkspaceContent)
+                    .help(viewModel.currentWorkspaceURL != nil
+                          ? viewModel.t("保存工作区「\(viewModel.currentWorkspaceName)」(⌘S)", "Save Workspace '\(viewModel.currentWorkspaceName)' (⌘S)")
+                          : viewModel.t("将当前工作区保存为 .seqbench 项目文件 (⌘S)（应用同时自动保存上次会话）", "Save workspace as .seqbench project (⌘S) (last session is also auto-saved)"))
 
                     Button {
                         viewModel.showPasteSheet = true
@@ -172,6 +185,20 @@ struct ContentView: View {
             Button(viewModel.t("确定", "OK"), role: .cancel) {}
         } message: {
             Text(viewModel.alertMessage ?? "")
+        }
+        .alert(viewModel.t("新建空白工作区？", "Start New Empty Workspace?"), isPresented: $viewModel.showClearWorkspaceConfirm) {
+            Button(viewModel.t("先保存再新建", "Save First")) {
+                viewModel.saveWorkspace()
+            }
+            Button(viewModel.t("清空工作区", "Clear Workspace"), role: .destructive) {
+                viewModel.confirmNewEmptyWorkspace()
+            }
+            Button(viewModel.t("取消", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(viewModel.t(
+                "这将清空当前窗口中的序列、比对与进化树并重置自动恢复会话。您磁盘上的原始序列文件不会被删除。",
+                "This clears sequences, alignments, and trees from the current session. Original files on disk are never deleted."
+            ))
         }
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDroppedFiles(providers)
@@ -298,9 +325,47 @@ struct ContentView: View {
                 }
                 .frame(maxWidth: 720)
 
+                if !viewModel.recentWorkspaces.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(viewModel.t("最近保存的工作区", "Recent Workspaces"))
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 10) {
+                            ForEach(viewModel.recentWorkspaces.prefix(4)) { entry in
+                                Button {
+                                    viewModel.loadWorkspace(from: URL(fileURLWithPath: entry.path))
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(spacing: 5) {
+                                            Image(systemName: "doc.zipper")
+                                                .foregroundStyle(Color.accentColor)
+                                            Text(entry.name)
+                                                .font(.system(size: 12.5, weight: .semibold))
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                        }
+                                        Text(viewModel.t(
+                                            "\(entry.alignmentCount) 比对 · \(entry.sequenceCount) 序列 · \(entry.treeCount) 树",
+                                            "\(entry.alignmentCount) aln · \(entry.sequenceCount) seqs · \(entry.treeCount) trees"
+                                        ))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .frame(minWidth: 150, alignment: .leading)
+                                    .seqContentCard(cornerRadius: 10)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: 720, alignment: .leading)
+                }
+
                 Text(viewModel.t(
-                    "也可将 .fasta、.fa、.fna、.gb、.gbk、.dna 或 .nwk 文件直接拖入窗口打开",
-                    "Or drop .fasta, .fa, .fna, .gb, .gbk, .dna, or .nwk files anywhere in this window"
+                    "也可将 .fasta、.fa、.fna、.gb、.gbk、.dna、.nwk 或 .seqbench 工作区直接拖入窗口打开",
+                    "Or drop .fasta, .fa, .fna, .gb, .gbk, .dna, .nwk, or .seqbench workspace anywhere in this window"
                 ))
                 .font(.system(size: 13.5))
                 .foregroundStyle(.secondary)

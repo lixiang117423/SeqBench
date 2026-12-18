@@ -7,6 +7,8 @@ public enum AlignmentWorkspaceTab: String, CaseIterable, Identifiable {
     case editor = "Editor"
     case matrix = "Matrix"
     case tree = "Tree"
+    case properties = "Properties"
+    case cloning = "Cloning"
     case domains = "Domains"
     case blast = "BLAST"
     case text = "Text"
@@ -18,6 +20,8 @@ public enum AlignmentWorkspaceTab: String, CaseIterable, Identifiable {
         case .editor: return lang.t("编辑器", "Editor")
         case .matrix: return lang.t("相似度矩阵", "Matrix")
         case .tree: return lang.t("进化树", "Tree")
+        case .properties: return lang.t("理化性质", "Properties")
+        case .cloning: return lang.t("酶切与引物", "Digest & Primers")
         case .domains: return lang.t("结构域", "Domains")
         case .blast: return "BLAST"
         case .text: return lang.t("纯文本", "Text")
@@ -70,6 +74,7 @@ struct AlignmentWorkspaceView: View {
     @State private var treeOptions = TreeRenderOptions()
     @State private var treeZoom: CGFloat = 1.0
     @State private var selectedTreeNodeID: UUID?
+    @State private var molecularRowIndex: Int = 0
 
     private enum AlignmentSearchMode: Int, CaseIterable, Identifiable {
         case name = 0
@@ -110,9 +115,12 @@ struct AlignmentWorkspaceView: View {
         viewModel.blastReportsByAlignment[alignment.id]
     }
 
-    /// 默认保持原 4 标签页整洁；开启结构域或产生 BLAST 结果后自动显示对应标签页
+    /// 默认显示核心工作区标签页（含理化性质与核酸酶切/引物）；开启结构域或产生 BLAST 结果后自动显示对应标签页
     private var visibleTabs: [AlignmentWorkspaceTab] {
-        var tabs: [AlignmentWorkspaceTab] = [.editor, .matrix, .tree]
+        var tabs: [AlignmentWorkspaceTab] = [.editor, .matrix, .tree, .properties]
+        if alignment.sequenceType.isNucleic {
+            tabs.append(.cloning)
+        }
         if viewModel.interProSettings.isEnabled || linkedInterProReport != nil {
             tabs.append(.domains)
         }
@@ -138,6 +146,10 @@ struct AlignmentWorkspaceView: View {
                 viewModel.selectedAlignmentColRange = nil
                 viewModel.activeSearchRow = nil
                 selectedTreeNodeID = nil
+                molecularRowIndex = 0
+                if !alignment.sequenceType.isNucleic && viewModel.activeAlignmentTab == .cloning {
+                    viewModel.activeAlignmentTab = .properties
+                }
                 resetSearchState(closeBar: false)
                 if !searchQuery.isEmpty {
                     runSearch(autoScroll: true)
@@ -181,7 +193,8 @@ struct AlignmentWorkspaceView: View {
                                     Image(systemName: iconName(for: tab))
                                         .font(.system(size: 12.5, weight: .semibold))
                                     Text(tab.localizedName(viewModel.language))
-                                        .font(.system(size: 13.5, weight: isActive ? .semibold : .medium))
+                                        .font(.system(size: 13, weight: isActive ? .semibold : .medium))
+                                        .lineLimit(1)
                                     if (tab == .tree && linkedTree != nil)
                                         || (tab == .domains && linkedInterProReport != nil)
                                         || (tab == .blast && linkedBlastReport != nil) {
@@ -190,8 +203,9 @@ struct AlignmentWorkspaceView: View {
                                             .frame(width: 7, height: 7)
                                     }
                                 }
-                                .padding(.horizontal, 14)
+                                .padding(.horizontal, visibleTabs.count >= 6 ? 11 : 14)
                                 .padding(.vertical, 6)
+                                .fixedSize(horizontal: true, vertical: false)
                                 .background(
                                     isActive ? Color.accentColor.opacity(0.18) : Color.clear,
                                     in: Capsule()
@@ -550,6 +564,12 @@ struct AlignmentWorkspaceView: View {
                             viewModel.saveData(png, defaultName: "\(alignment.name).png", allowedExtensions: ["png"])
                         }
                     }
+                    if activeAlignment.sequenceType == .protein {
+                        Divider()
+                        Button(viewModel.t("导出蛋白理化性质表 (ProtParam .tsv)...", "Export Protein Properties Table (ProtParam .tsv)...")) {
+                            viewModel.exportBatchProtParamTSV(records: activeAlignment.sequences, baseName: alignment.name)
+                        }
+                    }
                 } label: {
                     Label(viewModel.t("导出", "Export"), systemImage: "square.and.arrow.up")
                 }
@@ -616,6 +636,41 @@ struct AlignmentWorkspaceView: View {
             PairwiseMatrixView(viewModel: viewModel, alignment: activeAlignment)
         case .tree:
             embeddedTreeTab
+        case .properties:
+            AlignmentPropertiesTabView(
+                viewModel: viewModel,
+                alignment: alignment,
+                activeAlignment: activeAlignment,
+                selectedRowIndex: $molecularRowIndex,
+                onJumpToRowRange: { row, range in
+                    let colLo = max(0, range.lowerBound - 1)
+                    let colHi = max(colLo, min(activeAlignment.alignmentLength - 1, range.upperBound - 1))
+                    viewModel.selectedAlignmentRows = [row]
+                    viewModel.selectedAlignmentColRange = colLo...colHi
+                    viewModel.activeSearchRow = row
+                    viewModel.activeAlignmentTab = .editor
+                },
+                onOpenSingleSequence: { row in
+                    viewModel.openAlignmentRowInSequenceViewer(row: row)
+                }
+            )
+        case .cloning:
+            AlignmentCloningTabView(
+                viewModel: viewModel,
+                alignment: alignment,
+                selectedRowIndex: $molecularRowIndex,
+                onJumpToRowRange: { row, range in
+                    let colLo = max(0, range.lowerBound - 1)
+                    let colHi = max(colLo, min(alignment.alignmentLength - 1, range.upperBound - 1))
+                    viewModel.selectedAlignmentRows = [row]
+                    viewModel.selectedAlignmentColRange = colLo...colHi
+                    viewModel.activeSearchRow = row
+                    viewModel.activeAlignmentTab = .editor
+                },
+                onOpenSingleSequence: { row in
+                    viewModel.openAlignmentRowInSequenceViewer(row: row)
+                }
+            )
         case .domains:
             InterProDomainView(
                 viewModel: viewModel,
@@ -885,6 +940,8 @@ struct AlignmentWorkspaceView: View {
         case .editor: return "square.grid.3x3"
         case .matrix: return "tablecells"
         case .tree: return "point.3.connected.trianglepath.dotted"
+        case .properties: return "chart.xyaxis.line"
+        case .cloning: return "scissors"
         case .domains: return "puzzlepiece.extension"
         case .blast: return "bolt.horizontal.circle"
         case .text: return "doc.plaintext"

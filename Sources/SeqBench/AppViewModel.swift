@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -65,6 +66,7 @@ public final class AppViewModel: ObservableObject {
     @Published var sequenceSelectionRange: ClosedRange<Int>? = nil
     @Published var sequenceScrollToPosition: Int? = nil
     @Published var sequenceORFs: [ORFRange] = []
+    @Published public var pendingPrimerTargetRange: ClosedRange<Int>? = nil
     @Published var treeRenderOptions = TreeRenderOptions()
 
     @Published public var toolPaths: ToolPaths
@@ -82,6 +84,18 @@ public final class AppViewModel: ObservableObject {
     @Published public var activeSearchRow: Int? = nil
     @Published public var toastMessage: String? = nil
 
+    // 工作区自动持久化与命名 `.seqbench` 项目文件状态
+    @Published public var currentWorkspaceURL: URL? = nil
+    @Published public var currentWorkspaceName: String = ""
+    @Published public var hasUnsavedChanges: Bool = false
+    @Published public var lastSavedAt: Date? = nil
+    @Published public var recentWorkspaces: [RecentWorkspaceEntry] = []
+    @Published public var showClearWorkspaceConfirm: Bool = false
+
+    public var hasWorkspaceContent: Bool {
+        !sequences.isEmpty || !alignments.isEmpty || !trees.isEmpty
+    }
+
     @Published public var alertMessage: String?
     @Published public var showAlert: Bool = false
 
@@ -91,6 +105,11 @@ public final class AppViewModel: ObservableObject {
     private var activeTask: Task<Void, Never>?
     private var orfTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
+    private var cancellables: Set<AnyCancellable> = []
+    private var isRestoringWorkspace: Bool = false
+    private var autoSaveTask: Task<Void, Never>?
+    private var startupRestoreTask: Task<Void, Never>?
+    private static let recentWorkspacesDefaultsKey = "SeqBench.RecentWorkspaces.v1"
     /// 已打开文件的规范路径 → 对应侧边栏对象（防止同一文件被重复导入展示多次）
     private var openedFileSelections: [String: SidebarSelection] = [:]
     /// 正在后台加载中的文件路径（防止快速双击重复加载）
@@ -109,7 +128,12 @@ public final class AppViewModel: ObservableObject {
     public init() {
         let paths = ToolPaths.loadSavedOrDetect()
         self.toolPaths = paths
+        self.recentWorkspaces = Self.loadRecentWorkspaces()
         refreshToolStatuses()
+        setupWorkspaceAutoSaveObservers()
+        self.startupRestoreTask = Task { [weak self] in
+            await self?.restoreLastSessionOnStartup()
+        }
     }
 
     public func t(_ zh: String, _ en: String) -> String {
@@ -476,6 +500,30 @@ public final class AppViewModel: ObservableObject {
     }
 
     public func importFiles(_ urls: [URL]) {
+        // 若包含 .seqbench 工作区文件，优先按完整工作区加载
+        if let wsURL = urls.first(where: { $0.pathExtension.lowercased() == "seqbench" }) {
+            let remaining = urls.filter { $0.pathExtension.lowercased() != "seqbench" }
+            loadWorkspace(from: wsURL) { [weak self] in
+                if !remaining.isEmpty {
+                    self?.importFiles(remaining)
+                }
+            }
+            return
+        }
+
+        // 若启动自动恢复仍在进行，等待其完成后再导入新文件避免竞态
+        if let pendingRestore = startupRestoreTask {
+            Task { @MainActor in
+                await pendingRestore.value
+                self.startupRestoreTask = nil
+                self.importFilesInternal(urls)
+            }
+            return
+        }
+        importFilesInternal(urls)
+    }
+
+    private func importFilesInternal(_ urls: [URL]) {
         // 先按规范路径去重，并分离“已打开”、“加载中”与“新打开”文件
         var seenKeys: Set<String> = []
         var alreadyOpenSelections: [SidebarSelection] = []
@@ -1533,6 +1581,421 @@ public final class AppViewModel: ObservableObject {
         guard let idx = trees.firstIndex(where: { $0.id == treeID }) else { return }
         trees[idx].root = trees[idx].originalRoot
         trees[idx].newick = NewickSerializer.serialize(trees[idx].originalRoot)
+    }
+
+    // MARK: - 工作区自动保存、启动恢复与 `.seqbench` 项目文件管理
+
+    private func setupWorkspaceAutoSaveObservers() {
+        let contentPublishers: [AnyPublisher<Void, Never>] = [
+            $sequences.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            $alignments.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            $trees.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            $interProReportsByAlignment.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            $interProAnalysesBySequence.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            $blastReportsByAlignment.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            $blastReportsBySequence.dropFirst().map { _ in () }.eraseToAnyPublisher()
+        ]
+
+        Publishers.MergeMany(contentPublishers)
+            .sink { [weak self] _ in
+                guard let self = self, !self.isRestoringWorkspace else { return }
+                if self.hasWorkspaceContent {
+                    self.hasUnsavedChanges = true
+                }
+                self.scheduleAutoSave()
+            }
+            .store(in: &cancellables)
+
+        let viewStatePublishers: [AnyPublisher<Void, Never>] = [
+            $selection.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            $activeAlignmentTab.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            $alignmentDisplayMode.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            $alignmentGeneticCode.dropFirst().map { _ in () }.eraseToAnyPublisher()
+        ]
+
+        Publishers.MergeMany(viewStatePublishers)
+            .sink { [weak self] _ in
+                guard let self = self, !self.isRestoringWorkspace else { return }
+                self.scheduleAutoSave()
+            }
+            .store(in: &cancellables)
+    }
+
+    private func toSelectionSnapshot(_ sel: SidebarSelection) -> WorkspaceSelectionSnapshot {
+        switch sel {
+        case .welcome: return .welcome
+        case .sequence(let id): return .sequence(id)
+        case .alignment(let id): return .alignment(id)
+        case .tree(let id): return .tree(id)
+        }
+    }
+
+    private func fromSelectionSnapshot(_ snap: WorkspaceSelectionSnapshot) -> SidebarSelection {
+        switch snap {
+        case .welcome: return .welcome
+        case .sequence(let id): return .sequence(id)
+        case .alignment(let id): return .alignment(id)
+        case .tree(let id): return .tree(id)
+        }
+    }
+
+    public func makeWorkspaceSnapshot(name: String? = nil) -> WorkspaceSnapshot {
+        let displayFrame: Int?
+        switch alignmentDisplayMode {
+        case .original: displayFrame = nil
+        case .proteinFrame(let f): displayFrame = f
+        }
+
+        let iprAlign = Dictionary(uniqueKeysWithValues: interProReportsByAlignment.map { ($0.key.uuidString, $0.value) })
+        let iprSeq = Dictionary(uniqueKeysWithValues: interProAnalysesBySequence.map { ($0.key.uuidString, $0.value) })
+        let blastAlign = Dictionary(uniqueKeysWithValues: blastReportsByAlignment.map { ($0.key.uuidString, $0.value) })
+        let blastSeq = Dictionary(uniqueKeysWithValues: blastReportsBySequence.map { ($0.key.uuidString, $0.value) })
+        let fileMap = openedFileSelections.mapValues { toSelectionSnapshot($0) }
+
+        return WorkspaceSnapshot(
+            savedAt: Date(),
+            workspaceName: name ?? currentWorkspaceName,
+            sequences: sequences,
+            alignments: alignments,
+            trees: trees,
+            interProReportsByAlignment: iprAlign,
+            interProAnalysesBySequence: iprSeq,
+            blastReportsByAlignment: blastAlign,
+            blastReportsBySequence: blastSeq,
+            selection: toSelectionSnapshot(selection),
+            activeAlignmentTabRaw: activeAlignmentTab.rawValue,
+            alignmentDisplayFrame: displayFrame,
+            alignmentGeneticCode: alignmentGeneticCode,
+            openedFileMap: fileMap
+        )
+    }
+
+    private func applyWorkspaceSnapshot(_ snapshot: WorkspaceSnapshot, linkedURL: URL?) {
+        isRestoringWorkspace = true
+        defer { isRestoringWorkspace = false }
+
+        displayAlignmentCache.removeAll(keepingCapacity: true)
+        sequenceSelectionRange = nil
+        sequenceScrollToPosition = nil
+        pendingPrimerTargetRange = nil
+        selectedAlignmentRows = []
+        selectedAlignmentColRange = nil
+        activeSearchRow = nil
+
+        sequences = snapshot.sequences
+        sequenceByID = Dictionary(uniqueKeysWithValues: snapshot.sequences.map { ($0.id, $0) })
+        alignments = snapshot.alignments
+        trees = snapshot.trees
+
+        interProReportsByAlignment = Dictionary(uniqueKeysWithValues: snapshot.interProReportsByAlignment.compactMap { k, v in
+            UUID(uuidString: k).map { ($0, v) }
+        })
+        interProAnalysesBySequence = Dictionary(uniqueKeysWithValues: snapshot.interProAnalysesBySequence.compactMap { k, v in
+            UUID(uuidString: k).map { ($0, v) }
+        })
+        blastReportsByAlignment = Dictionary(uniqueKeysWithValues: snapshot.blastReportsByAlignment.compactMap { k, v in
+            UUID(uuidString: k).map { ($0, v) }
+        })
+        blastReportsBySequence = Dictionary(uniqueKeysWithValues: snapshot.blastReportsBySequence.compactMap { k, v in
+            UUID(uuidString: k).map { ($0, v) }
+        })
+
+        openedFileSelections = snapshot.openedFileMap.mapValues { fromSelectionSnapshot($0) }
+        alignmentGeneticCode = snapshot.alignmentGeneticCode
+        if let frame = snapshot.alignmentDisplayFrame {
+            alignmentDisplayMode = .proteinFrame(frame)
+        } else {
+            alignmentDisplayMode = .original
+        }
+        activeAlignmentTab = AlignmentWorkspaceTab(rawValue: snapshot.activeAlignmentTabRaw) ?? .editor
+
+        let restoredSel = fromSelectionSnapshot(snapshot.selection)
+        if selectionExists(restoredSel) {
+            selection = restoredSel
+        } else if let firstAln = alignments.first {
+            selection = .alignment(firstAln.id)
+        } else if let firstSeq = sequences.first {
+            selection = .sequence(firstSeq.id)
+        } else if let firstTree = trees.first {
+            selection = .tree(firstTree.id)
+        } else {
+            selection = .welcome
+        }
+
+        currentWorkspaceURL = linkedURL
+        currentWorkspaceName = linkedURL?.deletingPathExtension().lastPathComponent ?? snapshot.workspaceName
+        lastSavedAt = snapshot.savedAt
+        hasUnsavedChanges = false
+    }
+
+    private func scheduleAutoSave() {
+        autoSaveTask?.cancel()
+        autoSaveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard !Task.isCancelled, let self = self else { return }
+            let snapshot = self.makeWorkspaceSnapshot()
+            let autoURL = WorkspaceArchiveCodec.defaultAutoSaveURL()
+            let savedOk = await Task.detached(priority: .utility) { () -> Bool in
+                do {
+                    try WorkspaceArchiveCodec.save(snapshot, to: autoURL)
+                    return true
+                } catch {
+                    return false
+                }
+            }.value
+            if savedOk {
+                self.lastSavedAt = snapshot.savedAt
+            }
+        }
+    }
+
+    /// 应用退出前同步落盘，确保最后一次操作不丢失
+    public func flushAutoSaveSync() {
+        autoSaveTask?.cancel()
+        let snapshot = makeWorkspaceSnapshot()
+        let autoURL = WorkspaceArchiveCodec.defaultAutoSaveURL()
+        try? WorkspaceArchiveCodec.save(snapshot, to: autoURL)
+    }
+
+    private func restoreLastSessionOnStartup() async {
+        let autoURL = WorkspaceArchiveCodec.defaultAutoSaveURL()
+        guard FileManager.default.fileExists(atPath: autoURL.path) else { return }
+
+        let loaded: WorkspaceSnapshot? = await Task.detached(priority: .userInitiated) {
+            try? WorkspaceArchiveCodec.load(from: autoURL)
+        }.value
+
+        guard let snapshot = loaded, !snapshot.isEmpty else { return }
+        applyWorkspaceSnapshot(snapshot, linkedURL: nil)
+        showToast(t(
+            "已自动恢复上次工作区（\(snapshot.alignments.count) 个比对，\(snapshot.sequences.count) 条序列）",
+            "Restored last session (\(snapshot.alignments.count) workspaces, \(snapshot.sequences.count) seqs)"
+        ))
+    }
+
+    public func saveWorkspace() {
+        guard hasWorkspaceContent else {
+            showToast(t("当前工作区为空，无需保存", "Workspace is empty"))
+            return
+        }
+        if let url = currentWorkspaceURL {
+            let snapshot = makeWorkspaceSnapshot(name: url.deletingPathExtension().lastPathComponent)
+            do {
+                try WorkspaceArchiveCodec.save(snapshot, to: url)
+                try? WorkspaceArchiveCodec.save(snapshot, to: WorkspaceArchiveCodec.defaultAutoSaveURL())
+                lastSavedAt = snapshot.savedAt
+                hasUnsavedChanges = false
+                recordRecentWorkspace(url: url, snapshot: snapshot)
+                showToast(t("已保存工作区：\(url.lastPathComponent)", "Saved workspace: \(url.lastPathComponent)"))
+            } catch {
+                presentError(t("保存工作区失败：\(error.localizedDescription)", "Failed to save workspace: \(error.localizedDescription)"))
+            }
+        } else {
+            saveWorkspaceAs()
+        }
+    }
+
+    public func saveWorkspaceAs() {
+        guard hasWorkspaceContent else {
+            showToast(t("当前工作区为空，无需保存", "Workspace is empty"))
+            return
+        }
+        let suggested = currentWorkspaceName.isEmpty
+            ? (alignments.first?.name ?? sequences.first?.name ?? "SeqBench_Workspace")
+            : currentWorkspaceName
+        let safeSuggested = suggested.replacingOccurrences(of: "/", with: "_")
+
+        let panel = NSSavePanel()
+        panel.title = t("保存工作区 (.seqbench)", "Save Workspace (.seqbench)")
+        panel.nameFieldStringValue = safeSuggested.hasSuffix(".seqbench") ? safeSuggested : "\(safeSuggested).seqbench"
+        panel.canCreateDirectories = true
+        if panel.runModal() == .OK, var url = panel.url {
+            if url.pathExtension.lowercased() != "seqbench" {
+                url.appendPathExtension("seqbench")
+            }
+            let wsName = url.deletingPathExtension().lastPathComponent
+            let snapshot = makeWorkspaceSnapshot(name: wsName)
+            do {
+                try WorkspaceArchiveCodec.save(snapshot, to: url)
+                try? WorkspaceArchiveCodec.save(snapshot, to: WorkspaceArchiveCodec.defaultAutoSaveURL())
+                currentWorkspaceURL = url
+                currentWorkspaceName = wsName
+                lastSavedAt = snapshot.savedAt
+                hasUnsavedChanges = false
+                recordRecentWorkspace(url: url, snapshot: snapshot)
+                showToast(t("已保存工作区：\(url.lastPathComponent)", "Saved workspace: \(url.lastPathComponent)"))
+            } catch {
+                presentError(t("保存工作区失败：\(error.localizedDescription)", "Failed to save workspace: \(error.localizedDescription)"))
+            }
+        }
+    }
+
+    public func openWorkspacePanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.title = t("打开 SeqBench 工作区 (.seqbench)", "Open SeqBench Workspace (.seqbench)")
+        if panel.runModal() == .OK, let url = panel.url {
+            loadWorkspace(from: url)
+        }
+    }
+
+    public func loadWorkspace(from url: URL, completion: (() -> Void)? = nil) {
+        isLoadingFiles = true
+        loadingStatusText = t("正在载入工作区 \(url.lastPathComponent)...", "Loading workspace \(url.lastPathComponent)...")
+        Task.detached(priority: .userInitiated) {
+            do {
+                let snapshot = try WorkspaceArchiveCodec.load(from: url)
+                try? WorkspaceArchiveCodec.save(snapshot, to: WorkspaceArchiveCodec.defaultAutoSaveURL())
+                await MainActor.run {
+                    self.isLoadingFiles = false
+                    self.loadingStatusText = ""
+                    self.applyWorkspaceSnapshot(snapshot, linkedURL: url)
+                    self.recordRecentWorkspace(url: url, snapshot: snapshot)
+                    self.showToast(self.t(
+                        "已打开工作区：\(url.deletingPathExtension().lastPathComponent)",
+                        "Opened workspace: \(url.deletingPathExtension().lastPathComponent)"
+                    ))
+                    completion?()
+                }
+            } catch {
+                await MainActor.run {
+                    self.isLoadingFiles = false
+                    self.loadingStatusText = ""
+                    self.presentError(self.t(
+                        "无法打开工作区 \(url.lastPathComponent)：\(error.localizedDescription)",
+                        "Failed to open workspace \(url.lastPathComponent): \(error.localizedDescription)"
+                    ))
+                }
+            }
+        }
+    }
+
+    public func requestNewEmptyWorkspace() {
+        if hasWorkspaceContent {
+            showClearWorkspaceConfirm = true
+        } else {
+            confirmNewEmptyWorkspace()
+        }
+    }
+
+    public func confirmNewEmptyWorkspace() {
+        cancelCurrentJob()
+        isRestoringWorkspace = true
+        sequences = []
+        sequenceByID = [:]
+        alignments = []
+        trees = []
+        interProReportsByAlignment = [:]
+        interProAnalysesBySequence = [:]
+        blastReportsByAlignment = [:]
+        blastReportsBySequence = [:]
+        openedFileSelections = [:]
+        displayAlignmentCache.removeAll(keepingCapacity: true)
+        sequenceSelectionRange = nil
+        sequenceScrollToPosition = nil
+        pendingPrimerTargetRange = nil
+        selectedAlignmentRows = []
+        selectedAlignmentColRange = nil
+        activeSearchRow = nil
+        selection = .welcome
+        activeAlignmentTab = .editor
+        alignmentDisplayMode = .original
+        currentWorkspaceURL = nil
+        currentWorkspaceName = ""
+        hasUnsavedChanges = false
+        lastSavedAt = nil
+        isRestoringWorkspace = false
+
+        let emptySnap = makeWorkspaceSnapshot(name: "")
+        let autoURL = WorkspaceArchiveCodec.defaultAutoSaveURL()
+        Task.detached(priority: .utility) {
+            try? WorkspaceArchiveCodec.save(emptySnap, to: autoURL)
+        }
+        showToast(t("已新建空白工作区", "Created new empty workspace"))
+    }
+
+    private func recordRecentWorkspace(url: URL, snapshot: WorkspaceSnapshot) {
+        let canonical = canonicalFileKey(url)
+        let entry = RecentWorkspaceEntry(
+            path: canonical,
+            name: url.deletingPathExtension().lastPathComponent,
+            savedAt: snapshot.savedAt,
+            sequenceCount: snapshot.sequences.count,
+            alignmentCount: snapshot.alignments.count,
+            treeCount: snapshot.trees.count
+        )
+        var list = recentWorkspaces.filter { $0.path != canonical }
+        list.insert(entry, at: 0)
+        if list.count > 10 {
+            list = Array(list.prefix(10))
+        }
+        recentWorkspaces = list
+        if let data = try? JSONEncoder().encode(list) {
+            UserDefaults.standard.set(data, forKey: Self.recentWorkspacesDefaultsKey)
+        }
+    }
+
+    private static func loadRecentWorkspaces() -> [RecentWorkspaceEntry] {
+        guard let data = UserDefaults.standard.data(forKey: recentWorkspacesDefaultsKey),
+              let list = try? JSONDecoder().decode([RecentWorkspaceEntry].self, from: data) else {
+            return []
+        }
+        return list.filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    // MARK: - 通用特征写入与批量理化导出
+
+    @discardableResult
+    public func importFeatures(_ incoming: [SequenceFeature], into sequenceID: UUID, categoryLabel: String) -> Int {
+        guard !incoming.isEmpty else {
+            showToast(t("无\(categoryLabel)特征可写入", "No \(categoryLabel) features to import"))
+            return 0
+        }
+
+        var addedCount = 0
+        if let idx = sequences.firstIndex(where: { $0.id == sequenceID }) {
+            let existingKeys = Set(sequences[idx].features.map { "\($0.type)|\($0.label)|\($0.start)|\($0.end)|\($0.strand)" })
+            let uniqueNew = incoming.filter { !existingKeys.contains("\($0.type)|\($0.label)|\($0.start)|\($0.end)|\($0.strand)") }
+            if !uniqueNew.isEmpty {
+                sequences[idx].features.append(contentsOf: uniqueNew)
+                sequenceByID[sequences[idx].id] = sequences[idx]
+                addedCount = uniqueNew.count
+            }
+        }
+
+        for aIdx in alignments.indices {
+            if let sIdx = alignments[aIdx].sequences.firstIndex(where: { $0.id == sequenceID }) {
+                let existingKeys = Set(alignments[aIdx].sequences[sIdx].features.map { "\($0.type)|\($0.label)|\($0.start)|\($0.end)|\($0.strand)" })
+                let uniqueNew = incoming.filter { !existingKeys.contains("\($0.type)|\($0.label)|\($0.start)|\($0.end)|\($0.strand)") }
+                if !uniqueNew.isEmpty {
+                    alignments[aIdx].sequences[sIdx].features.append(contentsOf: uniqueNew)
+                    if addedCount == 0 {
+                        addedCount = uniqueNew.count
+                    }
+                }
+            }
+        }
+
+        if addedCount > 0 {
+            showToast(t("已写入 \(addedCount) 条\(categoryLabel)注释", "Imported \(addedCount) \(categoryLabel) features"))
+        } else {
+            showToast(t("所有\(categoryLabel)注释已存在，未重复写入", "All \(categoryLabel) features already exist"))
+        }
+        return addedCount
+    }
+
+    public func exportBatchProtParamTSV(records: [SequenceRecord], baseName: String) {
+        let proteins = records.filter { !$0.type.isNucleic }
+        guard !proteins.isEmpty else {
+            showToast(t("没有可导出的蛋白质序列", "No protein sequences available to export"))
+            return
+        }
+        let props = ProteinPropertiesEngine.analyzeBatch(proteins)
+        let tsv = ProteinPropertiesEngine.toTSV(props)
+        let safeName = baseName.replacingOccurrences(of: "/", with: "_")
+        saveText(tsv, defaultName: "\(safeName)_protparam.tsv", allowedExtensions: ["tsv"])
     }
 
     // MARK: - 文件保存与剪贴板

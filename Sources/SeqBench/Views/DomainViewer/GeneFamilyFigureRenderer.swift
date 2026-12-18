@@ -72,18 +72,28 @@ enum GeneFamilyFigureRenderer {
 
             if cfg.showBootstrap {
                 let supFont = NSFont.systemFont(ofSize: max(7.0, fontSz - 2.2))
+                let haloAttrs: [NSAttributedString.Key: Any] = [
+                    .font: supFont,
+                    .foregroundColor: nsColor("#4B5563"),
+                    .strokeColor: NSColor.white,
+                    .strokeWidth: -3.5
+                ]
+                let fillAttrs: [NSAttributedString.Key: Any] = [
+                    .font: supFont,
+                    .foregroundColor: nsColor("#4B5563")
+                ]
                 for n in layout.treeNodes where !n.isLeaf {
                     guard let rawSup = n.support else { continue }
                     let pct = (rawSup <= 1.0 && rawSup >= 0.0) ? rawSup * 100.0 : rawSup
                     guard pct >= cfg.minSupportPercent else { continue }
-                    let text = String(format: "%.0f", round(pct))
-                    drawText(
-                        text,
-                        at: CGPoint(x: n.point.x - 4, y: n.point.y - 12),
-                        font: supFont,
-                        color: nsColor("#4B5563"),
-                        alignRight: true
-                    )
+                    let text = String(format: "%.0f", round(pct)) as NSString
+                    let sz = text.size(withAttributes: fillAttrs)
+                    let nearLeft = (n.point.x - layout.treeX) < 18.0
+                    let drawX = nearLeft ? (n.point.x + 3.0) : (n.point.x - 3.0 - sz.width)
+                    let drawY = n.point.y - 11.5
+                    let pt = CGPoint(x: drawX, y: drawY)
+                    text.draw(at: pt, withAttributes: haloAttrs)
+                    text.draw(at: pt, withAttributes: fillAttrs)
                 }
             }
 

@@ -1,7 +1,7 @@
 {
   "alignmentCount" : 1,
   "app" : "SeqBench",
-  "appVersion" : "0.6.0",
+  "appVersion" : "0.6.1",
   "citationKeys" : [
     "hmmer",
     "mafft",
@@ -14,48 +14,48 @@
       "citationKeys" : [
 
       ],
-      "id" : "C12EA4DB-0B4A-42AD-A5BA-20B09F4C11A5",
+      "id" : "587793FD-B45E-4332-8712-0DA8088183C9",
       "inputSummary" : "AtWRKY_TAIR10_proteins.faa",
       "isBundled" : true,
-      "outputSummary" : "68 canonical protein sequences",
+      "outputSummary" : "72 canonical protein sequences",
       "parameters" : {
         "source" : "AtWRKY_TAIR10_proteins.faa"
       },
-      "timestamp" : "2026-12-18T11:23:28Z",
+      "timestamp" : "2026-12-18T12:03:56Z",
       "toolName" : "SeqBench FASTA Parser",
-      "toolVersion" : "0.6.0"
+      "toolVersion" : "0.6.1"
     },
     {
       "category" : "gff3",
       "citationKeys" : [
 
       ],
-      "id" : "BC4D7F0A-18F5-4B79-8C9B-C083A0E7B71A",
+      "id" : "80AE6DFE-5B1F-4D5A-AA8C-9F73F8504978",
       "inputSummary" : "AtWRKY_TAIR10_genes.gff3",
       "isBundled" : true,
-      "outputSummary" : "68 gene models (119 transcripts)",
+      "outputSummary" : "72 gene models (129 transcripts)",
       "parameters" : {
         "source" : "AtWRKY_TAIR10_genes.gff3"
       },
-      "timestamp" : "2026-12-18T11:23:28Z",
+      "timestamp" : "2026-12-18T12:03:56Z",
       "toolName" : "SeqBench GFF3 Parser",
-      "toolVersion" : "0.6.0"
+      "toolVersion" : "0.6.1"
     },
     {
       "category" : "hmmer",
       "citationKeys" : [
         "hmmer"
       ],
-      "id" : "2CAF357F-B2DF-426C-9BC9-E301DE9D6D61",
-      "inputSummary" : "68 protein sequences",
+      "id" : "61AC90BE-D901-4D12-8F41-56D4C35F64EF",
+      "inputSummary" : "72 protein sequences",
       "isBundled" : true,
-      "outputSummary" : "80 WRKY domain hits across 68 proteins",
+      "outputSummary" : "88 domain hits across 72 proteins",
       "parameters" : {
-        "profiles" : "PF03106_WRKY.hmm",
+        "profiles" : "PF03106_WRKY.hmm, PF00931_NB-ARC.hmm",
         "threads" : "5",
         "threshold" : "E-value ≤ 1.00e-05"
       },
-      "timestamp" : "2026-12-18T11:23:28Z",
+      "timestamp" : "2026-12-18T12:03:56Z",
       "toolName" : "HMMER (hmmsearch)",
       "toolVersion" : "HMMER 3.4 (Aug 2023); http:\/\/hmmer.org\/"
     },
@@ -64,15 +64,15 @@
       "citationKeys" : [
         "mafft"
       ],
-      "id" : "D005BC21-B5C2-43B6-99B5-5AE35F14BDBF",
-      "inputSummary" : "68 protein sequences",
+      "id" : "7338E82A-E50D-40A1-838D-063B018FC72A",
+      "inputSummary" : "72 protein sequences",
       "isBundled" : true,
-      "outputSummary" : "2264 aligned columns",
+      "outputSummary" : "2778 aligned columns",
       "parameters" : {
-        "columns" : "2264",
+        "columns" : "2778",
         "threads" : "5"
       },
-      "timestamp" : "2026-12-18T11:23:48Z",
+      "timestamp" : "2026-12-18T12:04:19Z",
       "toolName" : "MAFFT (L-INS-i)",
       "toolVersion" : "v7.526 (2024\/Apr\/26)"
     },
@@ -81,16 +81,16 @@
       "citationKeys" : [
         "fasttree"
       ],
-      "id" : "B05D2752-68E4-49E4-A638-737AAB529506",
-      "inputSummary" : "68 aligned taxa",
+      "id" : "263EDA9C-6FB9-419D-9A84-02B5D84471A7",
+      "inputSummary" : "72 aligned taxa",
       "isBundled" : true,
-      "outputSummary" : "ML phylogenetic tree (68 leaves)",
+      "outputSummary" : "ML phylogenetic tree (72 leaves)",
       "parameters" : {
         "model" : "JTT+CAT",
         "rooting" : "Midpoint + Ladderized",
         "threads" : "5"
       },
-      "timestamp" : "2026-12-18T11:23:55Z",
+      "timestamp" : "2026-12-18T12:04:29Z",
       "toolName" : "FastTree (Approx. ML)",
       "toolVersion" : "FastTree 2.1.11 Double precision (No SSE3), OpenMP (10 threads):"
     },
@@ -99,20 +99,20 @@
       "citationKeys" : [
         "protparam_guruprasad"
       ],
-      "id" : "743C5991-8827-49FA-A81A-4ABC4C80A44C",
-      "inputSummary" : "68 proteins",
+      "id" : "6D0EB5DF-A17B-4321-8353-0F74E8BB0D6E",
+      "inputSummary" : "72 proteins",
       "isBundled" : true,
-      "outputSummary" : "Table_S1_AtWRKY_ProtParam.tsv (68 rows)",
+      "outputSummary" : "Table_S1_AtWRKY_ProtParam.tsv (72 rows)",
       "parameters" : {
         "formula" : "Bjellqvist pI + Guruprasad 1990 DIWV + Ikai Aliphatic + Kyte-Doolittle GRAVY"
       },
-      "timestamp" : "2026-12-18T11:23:55Z",
+      "timestamp" : "2026-12-18T12:04:29Z",
       "toolName" : "SeqBench ProtParam Engine",
-      "toolVersion" : "0.6.0"
+      "toolVersion" : "0.6.1"
     }
   ],
-  "generatedAt" : "2026-12-18T11:23:56Z",
-  "sequenceCount" : 68,
+  "generatedAt" : "2026-12-18T12:04:29Z",
+  "sequenceCount" : 72,
   "treeCount" : 1,
   "workspaceName" : "AtWRKY_TAIR10_case_study"
 }

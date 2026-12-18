@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag (e.g. v0.6.0)"
+        description: "Release tag (e.g. v0.6.1)"
         required: false
-        default: "v0.6.0"
+        default: "v0.6.1"
       publish_release:
         description: "Publish installers to GitHub Releases"
         type: boolean
@@ -79,10 +79,10 @@ jobs:
       - name: Resolve version
         shell: bash
         run: |
-          RAW_TAG="${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag || 'v0.6.0' }}"
+          RAW_TAG="${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag || 'v0.6.1' }}"
           APP_VERSION="${RAW_TAG#v}"
           if [ -z "${APP_VERSION}" ]; then
-            APP_VERSION="0.6.0"
+            APP_VERSION="0.6.1"
           fi
           echo "APP_VERSION=${APP_VERSION}" >> "${GITHUB_ENV}"
           echo "Resolved macOS version: ${APP_VERSION}"

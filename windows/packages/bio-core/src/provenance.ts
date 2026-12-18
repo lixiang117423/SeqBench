@@ -135,7 +135,46 @@ export interface ProvenanceInput {
   events?: ProvenanceEvent[];
 }
 
-export function generateMethodsProvenance(input: ProvenanceInput, appVersion = "0.6.0"): MethodsProvenanceBundle {
+export function cleanVersionString(raw: string, toolName = ""): string {
+  let s = raw.trim();
+  s = s.replace(/;\s*https?:\/\/.*$/i, "");
+  s = s.replace(/,?\s*OpenMP\s*\([^)]*\)/gi, "");
+  for (const prefix of ["FastTree ", "HMMER "]) {
+    if (toolName.toLowerCase().includes(prefix.trim().toLowerCase()) && s.startsWith(prefix)) {
+      s = s.slice(prefix.length);
+    }
+  }
+  s = s.replace(/^[\s:;,\t\r\n]+|[\s:;,\t\r\n]+$/g, "");
+  return s || raw.trim();
+}
+
+function localizeSummaryZH(text: string): string {
+  const replacements: [string, string][] = [
+    ["canonical protein sequences", "条规范蛋白序列"],
+    ["protein sequences", "条蛋白序列"],
+    ["aligned columns", "个比对位点"],
+    ["aligned taxa", "个比对分类单元"],
+    ["ML phylogenetic tree", "最大似然系统发育树"],
+    ["Phylogenetic tree", "系统发育树"],
+    ["ML tree", "最大似然树"],
+    ["leaves", "个叶节点"],
+    ["domain hits across", "个结构域命中，覆盖"],
+    ["WRKY domain hits across", "个 WRKY 结构域命中，覆盖"],
+    ["proteins", "条蛋白"],
+    ["sequences", "条序列"],
+    ["gene models", "个基因模型"],
+    ["transcripts", "条转录本"],
+    ["signature matches", "个特征匹配"],
+    ["rows", "行"]
+  ];
+  let s = text;
+  for (const [en, zh] of replacements) {
+    s = s.split(en).join(zh);
+  }
+  return s;
+}
+
+export function generateMethodsProvenance(input: ProvenanceInput, appVersion = "0.6.1"): MethodsProvenanceBundle {
   const events = (input.events ?? []).slice().sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   const usedKeys: string[] = [];
   const seen = new Set<string>();
@@ -158,16 +197,17 @@ export function generateMethodsProvenance(input: ProvenanceInput, appVersion = "
   const methodsEN: string[] = [];
   methodsEN.push(`Sequence curation, domain identification, phylogenetic reconstruction, and publication figure generation were performed locally using SeqBench v${appVersion} (${seqCount} sequences in workspace "${workspaceName}").`);
   for (const ev of events) {
+    const ver = cleanVersionString(ev.toolVersion, ev.toolName);
     if (ev.category === "alignment") {
-      methodsEN.push(`Multiple sequence alignment was performed with ${ev.toolName} (${ev.toolVersion})${inline(ev.citationKeys)} on ${ev.inputSummary}, yielding ${ev.outputSummary}.`);
+      methodsEN.push(`Multiple sequence alignment was performed with ${ev.toolName} (${ver})${inline(ev.citationKeys)} on ${ev.inputSummary}, yielding ${ev.outputSummary}.`);
     } else if (ev.category === "phylogeny") {
-      methodsEN.push(`Phylogenetic inference was conducted using ${ev.toolName} (${ev.toolVersion})${inline(ev.citationKeys)} (${ev.outputSummary}).`);
+      methodsEN.push(`Phylogenetic inference was conducted using ${ev.toolName} (${ver})${inline(ev.citationKeys)} (${ev.outputSummary}).`);
     } else if (ev.category === "hmmer") {
-      methodsEN.push(`Conserved protein domains were identified locally using ${ev.toolName} (${ev.toolVersion})${inline(ev.citationKeys)}, detecting ${ev.outputSummary}.`);
+      methodsEN.push(`Conserved protein domains were identified locally using ${ev.toolName} (${ver})${inline(ev.citationKeys)}, detecting ${ev.outputSummary}.`);
     } else if (ev.category === "interpro") {
-      methodsEN.push(`Complementary domain and signature annotation was performed via opt-in EMBL-EBI InterProScan 5 (${ev.toolVersion})${inline(ev.citationKeys)}, identifying ${ev.outputSummary}.`);
+      methodsEN.push(`Complementary domain and signature annotation was performed via opt-in EMBL-EBI InterProScan 5 (${ver})${inline(ev.citationKeys)}, identifying ${ev.outputSummary}.`);
     } else if (ev.category === "blast") {
-      methodsEN.push(`Homology searches were performed with ${ev.toolName} (${ev.toolVersion})${inline(ev.citationKeys)} (${ev.outputSummary}).`);
+      methodsEN.push(`Homology searches were performed with ${ev.toolName} (${ver})${inline(ev.citationKeys)} (${ev.outputSummary}).`);
     } else if (ev.category === "gff3") {
       methodsEN.push(`Exon-intron gene structures were parsed from ${ev.inputSummary} (${ev.outputSummary}, 1-based inclusive GFF3 coordinates normalized to 5' to 3' strand orientation).`);
     }
@@ -176,14 +216,17 @@ export function generateMethodsProvenance(input: ProvenanceInput, appVersion = "
   const methodsZH: string[] = [];
   methodsZH.push(`序列整理、保守结构域鉴定、系统发育重建及出版级矢量图绘制均在本地工作台 SeqBench v${appVersion} 中完成（工作区“${workspaceName}”，共 ${seqCount} 条序列）。`);
   for (const ev of events) {
+    const ver = cleanVersionString(ev.toolVersion, ev.toolName);
+    const inp = localizeSummaryZH(ev.inputSummary);
+    const out = localizeSummaryZH(ev.outputSummary);
     if (ev.category === "alignment") {
-      methodsZH.push(`多序列比对采用 ${ev.toolName}（${ev.toolVersion}）${inline(ev.citationKeys)} 对 ${ev.inputSummary} 执行比对，获得 ${ev.outputSummary}。`);
+      methodsZH.push(`多序列比对采用 ${ev.toolName}（${ver}）${inline(ev.citationKeys)} 对 ${inp} 执行比对，获得 ${out}。`);
     } else if (ev.category === "phylogeny") {
-      methodsZH.push(`系统发育树构建采用 ${ev.toolName}（${ev.toolVersion}）${inline(ev.citationKeys)}（${ev.outputSummary}）。`);
+      methodsZH.push(`系统发育树构建采用 ${ev.toolName}（${ver}）${inline(ev.citationKeys)}（${out}）。`);
     } else if (ev.category === "hmmer") {
-      methodsZH.push(`保守蛋白结构域鉴定采用本地 ${ev.toolName}（${ev.toolVersion}）${inline(ev.citationKeys)}，共检出 ${ev.outputSummary}。`);
+      methodsZH.push(`保守蛋白结构域鉴定采用本地 ${ev.toolName}（${ver}）${inline(ev.citationKeys)}，共检出 ${out}。`);
     } else if (ev.category === "gff3") {
-      methodsZH.push(`外显子-内含子基因结构解析自 ${ev.inputSummary}（${ev.outputSummary}，基于 GFF3 1-based 闭区间坐标统一标准化至 5'→3' 方向）。`);
+      methodsZH.push(`外显子-内含子基因结构解析自 ${ev.inputSummary}（${out}，基于 GFF3 1-based 闭区间坐标统一标准化至 5'→3' 方向）。`);
     }
   }
 
@@ -194,7 +237,8 @@ export function generateMethodsProvenance(input: ProvenanceInput, appVersion = "
   for (const ev of events) {
     const params = Object.keys(ev.parameters).sort().map((k) => `${k}=${ev.parameters[k]}`).join("; ");
     const src = ev.isBundled ? "Local/Bundled" : "External/API";
-    tableLines.push(`| ${ev.timestamp} | ${ev.category} | ${ev.toolName} | ${ev.toolVersion} | ${src} | ${params} | ${ev.outputSummary} |`);
+    const ver = cleanVersionString(ev.toolVersion, ev.toolName);
+    tableLines.push(`| ${ev.timestamp} | ${ev.category} | ${ev.toolName} | ${ver} | ${src} | ${params} | ${ev.outputSummary} |`);
   }
 
   const bibtex = usedKeys.map((k) => PROVENANCE_CITATIONS[k].bibtex).join("\n\n");

@@ -16,3 +16,6 @@ windows/apps/desktop/src-tauri/resources/engines/bin/
 *.dmg
 *.app/
 release_artifacts/
+
+__pycache__/
+*.pyc

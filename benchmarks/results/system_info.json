@@ -1,16 +1,18 @@
 {
-  "timestamp_utc": "2026-12-18T11:16:37Z",
+  "timestamp_utc": "2026-12-18T11:57:16Z",
   "cpu": "Apple M4",
   "arch": "arm64",
   "ram_gb": 24.0,
   "macos_version": "27.3",
-  "replicates": 3,
+  "warmup_runs": 1,
+  "replicates": 5,
+  "rss_method": "OS /usr/bin/time -l maximum resident set size (uniform across all tools)",
   "tools": {
-    "SeqBench": "0.6.0 (native Swift arm64)",
-    "AliView": "1.33 (Java 25, -convert CLI)",
-    "Jalview": "2.11.5.1 (headless --open --quit)",
-    "UGENE": "53.1 (ugenecl --task=convert-seq, Rosetta x86_64)",
-    "Biopython": "Bio.SeqIO.parse (CLI reference baseline)"
+    "SeqBench 0.6.1": "Native Swift arm64 (parse + workspace + stats + Retina 2x viewport render)",
+    "AliView 1.33": "Java AlignmentFactory.createNewAlignment (in-process load_ms + OS wall/RSS)",
+    "Jalview 2.11.5": "Bundled JRE 8 FormatAdapter.readFile (in-process load_ms + OS wall/RSS)",
+    "UGENE 53.1": "ugenecl --task=convert-seq (full CLI read+write under Rosetta x86_64)",
+    "Biopython (CLI)": "Bio.SeqIO.parse (in-process parse_ms + OS wall/RSS)"
   },
   "datasets": {
     "small_100x1000": {

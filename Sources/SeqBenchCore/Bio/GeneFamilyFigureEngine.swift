@@ -538,7 +538,7 @@ public enum GeneFamilyFigureSVGExporter {
           .title { font-family: Helvetica, Arial, sans-serif; font-size: 13px; font-weight: 700; fill: #111827; }
           .panel-title { font-family: Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 700; fill: #111827; }
           .taxon { font-family: Helvetica, Arial, sans-serif; font-size: \(fmt(fontSz))px; fill: #1F2937; }
-          .support { font-family: Helvetica, Arial, sans-serif; font-size: \(fmt(max(7.0, fontSz - 2.2)))px; fill: #4B5563; }
+          .support { font-family: Helvetica, Arial, sans-serif; font-size: \(fmt(max(7.0, fontSz - 2.2)))px; fill: #4B5563; paint-order: stroke; stroke: #FFFFFF; stroke-width: 2.5px; stroke-linejoin: round; }
           .axis { font-family: Helvetica, Arial, sans-serif; font-size: 8.5px; fill: #4B5563; }
           .legend { font-family: Helvetica, Arial, sans-serif; font-size: 9px; fill: #1F2937; }
           .dom-label { font-family: Helvetica, Arial, sans-serif; font-size: 8px; font-weight: 600; }
@@ -579,7 +579,10 @@ public enum GeneFamilyFigureSVGExporter {
                     let pct = (rawSup <= 1.0 && rawSup >= 0.0) ? rawSup * 100.0 : rawSup
                     guard pct >= cfg.minSupportPercent else { continue }
                     let supText = String(format: "%.0f", round(pct))
-                    svg += "\n<text x=\"\(fmt(n.point.x - 4))\" y=\"\(fmt(n.point.y - 3))\" text-anchor=\"end\" class=\"support\">\(supText)</text>"
+                    let nearLeft = (n.point.x - layout.treeX) < 18.0
+                    let sx = nearLeft ? (n.point.x + 3.0) : (n.point.x - 3.0)
+                    let anchor = nearLeft ? "start" : "end"
+                    svg += "\n<text x=\"\(fmt(sx))\" y=\"\(fmt(n.point.y - 3))\" text-anchor=\"\(anchor)\" class=\"support\">\(supText)</text>"
                 }
             }
             if cfg.alignTipLabels && cfg.treeBranchStyle == .phylogram {

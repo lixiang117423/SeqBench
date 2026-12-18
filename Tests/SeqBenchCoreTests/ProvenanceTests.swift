@@ -50,7 +50,20 @@ final class ProvenanceTests: XCTestCase {
         XCTAssertTrue(bundle.bibtex.contains("@article{Eddy2011HMMER"))
         XCTAssertTrue(bundle.manifestJSON.contains("\"workspaceName\" : \"AtWRKY_TAIR10\""))
 
-        // 验证 v0.6.0 .seqbench 归档往返编码与解码
+        // 验证版本字符串清理与中文 Methods 无英文碎片残留
+        XCTAssertEqual(
+            MethodsProvenanceGenerator.cleanVersionString("FastTree 2.1.11 Double precision (No SSE3), OpenMP (10 threads):", toolName: "FastTree (Approx. ML)"),
+            "2.1.11 Double precision (No SSE3)"
+        )
+        XCTAssertEqual(
+            MethodsProvenanceGenerator.cleanVersionString("HMMER 3.4 (Aug 2023); http://hmmer.org/", toolName: "HMMER (hmmsearch)"),
+            "3.4 (Aug 2023)"
+        )
+        XCTAssertFalse(bundle.methodsParagraphZH.contains("protein sequences"))
+        XCTAssertFalse(bundle.methodsParagraphZH.contains("aligned columns"))
+        XCTAssertFalse(bundle.methodsParagraphZH.contains("domain hits across"))
+
+        // 验证 v0.6.1 .seqbench 归档往返编码与解码
         let encoded = try WorkspaceArchiveCodec.encode(snap)
         let decoded = try WorkspaceArchiveCodec.decode(encoded)
         XCTAssertEqual(decoded.provenanceEvents.count, 3)

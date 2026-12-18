@@ -1,6 +1,6 @@
 {
   "name": "seqbench-windows",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
   "description": "SeqBench Windows Desktop Edition (Tauri v2 + React 19 + TypeScript, modeled on pStash)",

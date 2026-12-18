@@ -122,7 +122,7 @@ func runBench(fastaPath: String) throws {
 
     let payload: [String: Any] = [
         "tool": "SeqBench",
-        "version": "0.6.0",
+        "version": "0.6.1",
         "file": url.lastPathComponent,
         "file_size_bytes": data.count,
         "sequence_count": records.count,
@@ -180,11 +180,26 @@ func renderGeneFamilyPDFAndPNG(layout: GeneFamilyFigureLayout, pdfURL: URL, pngU
 
             if cfg.showBootstrap {
                 let supFont = NSFont.systemFont(ofSize: max(7.0, fontSz - 2.2))
+                let haloAttrs: [NSAttributedString.Key: Any] = [
+                    .font: supFont,
+                    .foregroundColor: nsColor("#4B5563"),
+                    .strokeColor: NSColor.white,
+                    .strokeWidth: -3.5
+                ]
+                let fillAttrs: [NSAttributedString.Key: Any] = [
+                    .font: supFont,
+                    .foregroundColor: nsColor("#4B5563")
+                ]
                 for n in layout.treeNodes where !n.isLeaf {
                     guard let raw = n.support else { continue }
                     let pct = (raw <= 1.0 && raw >= 0.0) ? raw * 100.0 : raw
                     guard pct >= cfg.minSupportPercent else { continue }
-                    drawTxt(String(format: "%.0f", round(pct)), at: CGPoint(x: n.point.x - 4, y: n.point.y - 11), font: supFont, color: nsColor("#4B5563"), right: true)
+                    let s = String(format: "%.0f", round(pct)) as NSString
+                    let sz = s.size(withAttributes: fillAttrs)
+                    let nearLeft = (n.point.x - layout.treeX) < 18.0
+                    let pt = CGPoint(x: nearLeft ? (n.point.x + 3.0) : (n.point.x - 3.0 - sz.width), y: n.point.y - 11.0)
+                    s.draw(at: pt, withAttributes: haloAttrs)
+                    s.draw(at: pt, withAttributes: fillAttrs)
                 }
             }
             if cfg.alignTipLabels && cfg.treeBranchStyle == .phylogram {
@@ -321,7 +336,7 @@ func renderGeneFamilyPDFAndPNG(layout: GeneFamilyFigureLayout, pdfURL: URL, pngU
     }
 
     // 4x PNG (~300–600 DPI equivalent)
-    let scale: CGFloat = 3.0
+    let scale: CGFloat = 4.0
     if let rep = NSBitmapImageRep(
         bitmapDataPlanes: nil,
         pixelsWide: Int(ceil(size.width * scale)),
@@ -348,7 +363,7 @@ func renderGeneFamilyPDFAndPNG(layout: GeneFamilyFigureLayout, pdfURL: URL, pngU
 
 // MARK: - Mode 2: Real Plant Gene Family Case Study Runner
 
-func runCaseStudy(fastaPath: String, gff3Path: String, hmmPath: String, outDirPath: String) async throws {
+func runCaseStudy(fastaPath: String, gff3Path: String, hmmPaths: [String], outDirPath: String) async throws {
     let fm = FileManager.default
     let outDir = URL(fileURLWithPath: outDirPath, isDirectory: true)
     try fm.createDirectory(at: outDir, withIntermediateDirectories: true)
@@ -363,7 +378,7 @@ func runCaseStudy(fastaPath: String, gff3Path: String, hmmPath: String, outDirPa
         ProvenanceEvent(
             category: .import,
             toolName: "SeqBench FASTA Parser",
-            toolVersion: "0.6.0",
+            toolVersion: "0.6.1",
             parameters: ["source": fastaURL.lastPathComponent],
             inputSummary: fastaURL.lastPathComponent,
             outputSummary: "\(sequences.count) canonical protein sequences"
@@ -371,17 +386,17 @@ func runCaseStudy(fastaPath: String, gff3Path: String, hmmPath: String, outDirPa
         ProvenanceEvent(
             category: .gff3,
             toolName: "SeqBench GFF3 Parser",
-            toolVersion: "0.6.0",
+            toolVersion: "0.6.1",
             parameters: ["source": gff3URL.lastPathComponent],
             inputSummary: gff3URL.lastPathComponent,
             outputSummary: "\(gff3.totalGenesParsed) gene models (\(gff3.records.count) transcripts)"
         )
     ]
 
-    // 1. Local HMMER
+    // 1. Local HMMER (supports one or multiple HMM profiles)
     let hmmerReq = HMMERRequest(
         mode: .hmmsearch,
-        hmmProfilePaths: [hmmPath],
+        hmmProfilePaths: hmmPaths,
         thresholdMode: .evalue,
         domainIEvalueCutoff: 1e-5,
         threads: ToolPaths.defaultHalfThreadCount,
@@ -396,7 +411,7 @@ func runCaseStudy(fastaPath: String, gff3Path: String, hmmPath: String, outDirPa
             toolVersion: hmmerReport.hmmerVersion,
             parameters: ["profiles": hmmerReport.hmmProfileNames.joined(separator: ", "), "threshold": hmmerReport.thresholdSummary, "threads": "\(ToolPaths.defaultHalfThreadCount)"],
             inputSummary: "\(sequences.count) protein sequences",
-            outputSummary: "\(hmmerReport.hits.count) WRKY domain hits across \(hmmerReport.matchedSequenceCount) proteins",
+            outputSummary: "\(hmmerReport.hits.count) domain hits across \(hmmerReport.matchedSequenceCount) proteins",
             citationKeys: ["hmmer"]
         )
     )
@@ -461,7 +476,7 @@ func runCaseStudy(fastaPath: String, gff3Path: String, hmmPath: String, outDirPa
         ProvenanceEvent(
             category: .protparam,
             toolName: "SeqBench ProtParam Engine",
-            toolVersion: "0.6.0",
+            toolVersion: "0.6.1",
             parameters: ["formula": "Bjellqvist pI + Guruprasad 1990 DIWV + Ikai Aliphatic + Kyte-Doolittle GRAVY"],
             inputSummary: "\(sequences.count) proteins",
             outputSummary: "Table_S1_AtWRKY_ProtParam.tsv (\(sequences.count) rows)",
@@ -509,7 +524,7 @@ func runCaseStudy(fastaPath: String, gff3Path: String, hmmPath: String, outDirPa
     )
     try WorkspaceArchiveCodec.save(snapshot, to: outDir.appendingPathComponent("AtWRKY_TAIR10_case_study.seqbench"))
 
-    let bundle = MethodsProvenanceGenerator.generate(snapshot: snapshot, appVersion: "0.6.0")
+    let bundle = MethodsProvenanceGenerator.generate(snapshot: snapshot, appVersion: "0.6.1")
     let fullMD = """
     # Methods & Reproducibility Provenance (Arabidopsis thaliana TAIR10 WRKY Case Study)
 
@@ -555,12 +570,19 @@ struct SeqBenchBenchCLI {
             } else if args.contains("--case-study"),
                       let fIdx = args.firstIndex(of: "--fasta"), fIdx + 1 < args.count,
                       let gIdx = args.firstIndex(of: "--gff3"), gIdx + 1 < args.count,
-                      let hIdx = args.firstIndex(of: "--hmm"), hIdx + 1 < args.count,
                       let oIdx = args.firstIndex(of: "--out"), oIdx + 1 < args.count {
+                var hmmPaths: [String] = []
+                for idx in args.indices where args[idx] == "--hmm" && idx + 1 < args.count {
+                    hmmPaths.append(contentsOf: args[idx + 1].split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+                }
+                guard !hmmPaths.isEmpty else {
+                    fputs("ERROR: --hmm requires at least one profile path\n", stderr)
+                    exit(2)
+                }
                 try await runCaseStudy(
                     fastaPath: args[fIdx + 1],
                     gff3Path: args[gIdx + 1],
-                    hmmPath: args[hIdx + 1],
+                    hmmPaths: hmmPaths,
                     outDirPath: args[oIdx + 1]
                 )
             } else {

@@ -19,15 +19,15 @@ To provide zero-setup, offline-first multiple sequence alignment, phylogenetic r
 
 | Engine | Bundled Version (macOS arm64) | SPDX License | Copyright / Authors | Upstream Source Repository | Distribution Model |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **MAFFT** | `7.526` (2024/Apr/26) | `BSD-3-Clause` | Kazutaka Katoh, RIMD Osaka University | https://mafft.cbrc.jp/alignment/software/ | Bundled binary (macOS & Windows) |
-| **MUSCLE 5** | `5.3` | `GPL-3.0-only` | Robert C. Edgar | https://github.com/rcedgar/muscle | Bundled binary (macOS & Windows) |
-| **Clustal Omega** | `1.2.4` | `GPL-2.0-or-later` | Fabian Sievers, Desmond Higgins (UCD Dublin) | http://www.clustal.org/omega/ | Bundled binary (macOS & Windows) |
-| **Kalign** | `4.0.0` | `GPL-3.0-or-later` | Timo Lassmann | https://github.com/TimoLassmann/kalign | Bundled binary (macOS) |
-| **FastTree** | `2.1.11` (Double, OpenMP) | `GPL-2.0-or-later` | Morgan N. Price, Lawrence Berkeley National Lab | http://www.microbesonline.org/fasttree/ | Bundled binary (macOS & Windows) |
-| **IQ-TREE** | `3.1.4` | `GPL-2.0-only` | Bui Quang Minh, Robert Lanfear, et al. | https://github.com/iqtree/iqtree3 | Bundled binary (macOS & Windows) |
-| **RAxML-NG** | `2.0.4` | `AGPL-3.0-only` | Alexey M. Kozlov, Alexandros Stamatakis (Exelixis Lab) | https://github.com/amkozlov/raxml-ng | Bundled binary (macOS & Windows) |
-| **HMMER** (`hmmsearch`, `hmmscan`, `hmmpress`) | `3.4` (Aug 2023) | `BSD-3-Clause` | Sean R. Eddy, Howard Hughes Medical Institute | https://github.com/EddyRivasLab/hmmer | Bundled binary (macOS); optional local binary (Windows) |
-| **NCBI BLAST+** (`blastn`, `blastp`, `blastx`, `tblastn`, `tblastx`, `makeblastdb`) | User-installed / Conda / NCBI official | `Public Domain` (US Gov Work) | National Center for Biotechnology Information (NCBI / NLM / NIH) | https://ftp.ncbi.nlm.nih.gov/blast/executables/blast+/ | Auto-detected local external binary |
+| **MAFFT** | `7.526` (2024/Apr/26) | `BSD-3-Clause` | Kazutaka Katoh, RIMD Osaka University | https://mafft.cbrc.jp/alignment/software/ | Bundled binary (macOS arm64); auto-detected external binary (Windows) |
+| **MUSCLE 5** | `5.3` | `GPL-3.0-only` | Robert C. Edgar | https://github.com/rcedgar/muscle | Bundled binary (macOS arm64 & Windows x64) |
+| **Clustal Omega** | `1.2.4` | `GPL-2.0-or-later` | Fabian Sievers, Desmond Higgins (UCD Dublin) | http://www.clustal.org/omega/ | Bundled binary (macOS arm64; best-effort Windows x64) |
+| **Kalign** | `4.0.0` | `GPL-3.0-or-later` | Timo Lassmann | https://github.com/TimoLassmann/kalign | Bundled binary (macOS arm64); optional external binary (Windows) |
+| **FastTree** | `2.1.11` (Double, OpenMP) | `GPL-2.0-or-later` | Morgan N. Price, Lawrence Berkeley National Lab | http://www.microbesonline.org/fasttree/ | Bundled binary (macOS arm64; best-effort Windows x64) |
+| **IQ-TREE** | `3.1.4` | `GPL-2.0-only` | Bui Quang Minh, Robert Lanfear, et al. | https://github.com/iqtree/iqtree3 | Bundled binary (macOS arm64 & Windows x64) |
+| **RAxML-NG** | `2.0.4` | `AGPL-3.0-only` | Alexey M. Kozlov, Alexandros Stamatakis (Exelixis Lab) | https://github.com/amkozlov/raxml-ng | Bundled binary (macOS arm64); auto-detected external binary (Windows) |
+| **HMMER** (`hmmsearch`, `hmmscan`, `hmmpress`) | `3.4` (Aug 2023) | `BSD-3-Clause` | Sean R. Eddy, Howard Hughes Medical Institute | https://github.com/EddyRivasLab/hmmer | Bundled binary (macOS arm64); auto-detected external binary (Windows) |
+| **NCBI BLAST+** (`blastn`, `blastp`, `blastx`, `tblastn`, `tblastx`, `makeblastdb`) | User-installed / Conda / NCBI official | `Public Domain` (US Gov Work) | National Center for Biotechnology Information (NCBI / NLM / NIH) | https://ftp.ncbi.nlm.nih.gov/blast/executables/blast+/ | Auto-detected local external binary (macOS & Windows) |
 
 > **Note on RAxML-NG (`AGPL-3.0-only`)**: `SeqBench` is a local desktop application and does not expose RAxML-NG over a network service. Users who deploy modified RAxML-NG binaries over a network must comply with AGPL-3.0 Section 13.
 

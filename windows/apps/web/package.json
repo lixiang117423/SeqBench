@@ -1,6 +1,6 @@
 {
   "name": "@seqbench/web",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@seqbench/bio-core": "0.6.0",
+    "@seqbench/bio-core": "0.6.1",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

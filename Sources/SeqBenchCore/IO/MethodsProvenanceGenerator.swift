@@ -319,7 +319,7 @@ public enum ProvenanceCitationCatalog {
 public enum MethodsProvenanceGenerator {
     public static func generate(
         snapshot: WorkspaceSnapshot,
-        appVersion: String = "0.6.0"
+        appVersion: String = "0.6.1"
     ) -> MethodsProvenanceBundle {
         let events = synthesizedEvents(from: snapshot)
         var usedCitationKeys: [String] = []
@@ -443,33 +443,37 @@ public enum MethodsProvenanceGenerator {
 
         if let aln = events.last(where: { $0.category == .alignment }) {
             let cite = inlineCitations(aln.citationKeys)
+            let ver = cleanVersionString(aln.toolVersion, toolName: aln.toolName)
             sentences.append(
-                "Multiple sequence alignment was performed with \(aln.toolName) (\(aln.toolVersion))\(cite) on \(aln.inputSummary), yielding \(aln.outputSummary)."
+                "Multiple sequence alignment was performed with \(aln.toolName) (\(ver))\(cite) on \(aln.inputSummary), yielding \(aln.outputSummary)."
             )
         }
 
         if let tree = events.last(where: { $0.category == .phylogeny }) {
             let cite = inlineCitations(tree.citationKeys)
+            let ver = cleanVersionString(tree.toolVersion, toolName: tree.toolName)
             let modelInfo = tree.parameters["model"].map { " under the \($0) model" } ?? ""
             let bootInfo = tree.parameters["bootstrap"].flatMap { Int($0) }.flatMap { $0 > 0 ? " with \($0) bootstrap replicates" : nil } ?? ""
             sentences.append(
-                "Phylogenetic inference was conducted using \(tree.toolName) (\(tree.toolVersion))\(cite)\(modelInfo)\(bootInfo) (\(tree.outputSummary))."
+                "Phylogenetic inference was conducted using \(tree.toolName) (\(ver))\(cite)\(modelInfo)\(bootInfo) (\(tree.outputSummary))."
             )
         }
 
         if let hmmer = events.last(where: { $0.category == .hmmer }) {
             let cite = inlineCitations(hmmer.citationKeys)
+            let ver = cleanVersionString(hmmer.toolVersion, toolName: hmmer.toolName)
             let profiles = hmmer.parameters["profiles"] ?? "specified HMM profiles"
             let cutoff = hmmer.parameters["threshold"] ?? "default cutoff"
             sentences.append(
-                "Conserved protein domains were identified locally using \(hmmer.toolName) (\(hmmer.toolVersion))\(cite) against \(profiles) (\(cutoff)), detecting \(hmmer.outputSummary)."
+                "Conserved protein domains were identified locally using \(hmmer.toolName) (\(ver))\(cite) against \(profiles) (\(cutoff)), detecting \(hmmer.outputSummary)."
             )
         }
 
         if let ipr = events.last(where: { $0.category == .interpro }) {
             let cite = inlineCitations(ipr.citationKeys)
+            let ver = cleanVersionString(ipr.toolVersion, toolName: ipr.toolName)
             sentences.append(
-                "Complementary domain and signature annotation was performed via opt-in EMBL-EBI InterProScan 5 (\(ipr.toolVersion))\(cite), identifying \(ipr.outputSummary)."
+                "Complementary domain and signature annotation was performed via opt-in EMBL-EBI InterProScan 5 (\(ver))\(cite), identifying \(ipr.outputSummary)."
             )
         }
 
@@ -481,12 +485,61 @@ public enum MethodsProvenanceGenerator {
 
         if let blast = events.last(where: { $0.category == .blast }) {
             let cite = inlineCitations(blast.citationKeys)
+            let ver = cleanVersionString(blast.toolVersion, toolName: blast.toolName)
             sentences.append(
-                "Homology searches were performed with \(blast.toolName) (\(blast.toolVersion))\(cite) (\(blast.outputSummary))."
+                "Homology searches were performed with \(blast.toolName) (\(ver))\(cite) (\(blast.outputSummary))."
             )
         }
 
         return sentences.joined(separator: " ")
+    }
+
+    /// 清理外部 CLI 原始版本横幅（去除多余冒号、URL 及硬件线程后缀）
+    public static func cleanVersionString(_ raw: String, toolName: String = "") -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 去除分号后的 URL 或附加说明（如 `; http://hmmer.org/`）
+        if let semi = s.range(of: ";\\s*https?://.*$", options: .regularExpression) {
+            s.removeSubrange(semi)
+        }
+        // 去除 FastTree 等自带的 `, OpenMP (10 threads)` 硬件线程横幅
+        s = s.replacingOccurrences(of: ",?\\s*OpenMP\\s*\\([^)]*\\)", with: "", options: .regularExpression)
+        // 去除重复的工具名前缀（如 toolName 已有 FastTree / HMMER）
+        for prefix in ["FastTree ", "HMMER "] {
+            if toolName.localizedCaseInsensitiveContains(prefix.trimmingCharacters(in: .whitespaces)),
+               s.hasPrefix(prefix) {
+                s = String(s.dropFirst(prefix.count))
+            }
+        }
+        s = s.trimmingCharacters(in: CharacterSet(charactersIn: " :;,\t\r\n"))
+        return s.isEmpty ? raw.trimmingCharacters(in: .whitespacesAndNewlines) : s
+    }
+
+    /// 将常见英文摘要短语本地化为通顺中文，避免中英混杂
+    private static func localizeSummaryZH(_ text: String) -> String {
+        var s = text
+        let replacements: [(String, String)] = [
+            ("canonical protein sequences", "条规范蛋白序列"),
+            ("protein sequences", "条蛋白序列"),
+            ("aligned columns", "个比对位点"),
+            ("aligned taxa", "个比对分类单元"),
+            ("ML phylogenetic tree", "最大似然系统发育树"),
+            ("Phylogenetic tree", "系统发育树"),
+            ("ML tree", "最大似然树"),
+            ("leaves", "个叶节点"),
+            ("domain hits across", "个结构域命中，覆盖"),
+            ("WRKY domain hits across", "个 WRKY 结构域命中，覆盖"),
+            ("proteins", "条蛋白"),
+            ("sequences", "条序列"),
+            ("gene models", "个基因模型"),
+            ("transcripts", "条转录本"),
+            ("signature matches", "个特征匹配"),
+            ("rows", "行")
+        ]
+        for (en, zh) in replacements {
+            s = s.replacingOccurrences(of: en, with: zh)
+        }
+        s = s.replacingOccurrences(of: "\\s+(条|个|行)", with: " $1", options: .regularExpression)
+        return s
     }
 
     private static func buildMethodsZH(
@@ -502,32 +555,40 @@ public enum MethodsProvenanceGenerator {
 
         if let aln = events.last(where: { $0.category == .alignment }) {
             let cite = inlineCitations(aln.citationKeys)
+            let ver = cleanVersionString(aln.toolVersion, toolName: aln.toolName)
+            let inp = localizeSummaryZH(aln.inputSummary)
+            let out = localizeSummaryZH(aln.outputSummary)
             sentences.append(
-                "多序列比对采用 \(aln.toolName)（\(aln.toolVersion)）\(cite) 对 \(aln.inputSummary) 执行比对，获得 \(aln.outputSummary)。"
+                "多序列比对采用 \(aln.toolName)（\(ver)）\(cite) 对 \(inp) 执行比对，获得 \(out)。"
             )
         }
 
         if let tree = events.last(where: { $0.category == .phylogeny }) {
             let cite = inlineCitations(tree.citationKeys)
+            let ver = cleanVersionString(tree.toolVersion, toolName: tree.toolName)
             let modelInfo = tree.parameters["model"].map { "（模型：\($0)）" } ?? ""
             let bootInfo = tree.parameters["bootstrap"].flatMap { Int($0) }.flatMap { $0 > 0 ? "，自举检验 \($0) 次" : nil } ?? ""
+            let out = localizeSummaryZH(tree.outputSummary)
             sentences.append(
-                "系统发育树构建采用 \(tree.toolName)（\(tree.toolVersion)）\(cite)\(modelInfo)\(bootInfo)（\(tree.outputSummary)）。"
+                "系统发育树构建采用 \(tree.toolName)（\(ver)）\(cite)\(modelInfo)\(bootInfo)（\(out)）。"
             )
         }
 
         if let hmmer = events.last(where: { $0.category == .hmmer }) {
             let cite = inlineCitations(hmmer.citationKeys)
+            let ver = cleanVersionString(hmmer.toolVersion, toolName: hmmer.toolName)
             let profiles = hmmer.parameters["profiles"] ?? "指定 HMM 模型"
             let cutoff = hmmer.parameters["threshold"] ?? "默认阈值"
+            let out = localizeSummaryZH(hmmer.outputSummary)
             sentences.append(
-                "保守蛋白结构域鉴定采用本地 \(hmmer.toolName)（\(hmmer.toolVersion)）\(cite) 基于 \(profiles)（阈值：\(cutoff)）进行扫描，共检出 \(hmmer.outputSummary)。"
+                "保守蛋白结构域鉴定采用本地 \(hmmer.toolName)（\(ver)）\(cite) 基于 \(profiles)（阈值：\(cutoff)）进行扫描，共检出 \(out)。"
             )
         }
 
         if let gff = events.last(where: { $0.category == .gff3 }) {
+            let out = localizeSummaryZH(gff.outputSummary)
             sentences.append(
-                "外显子-内含子基因结构解析自 \(gff.inputSummary)（\(gff.outputSummary)，基于 GFF3 1-based 闭区间坐标统一标准化至 5'→3' 方向），并与进化树叶节点及保守结构域架构按行严格对齐生成三联矢量图。"
+                "外显子-内含子基因结构解析自 \(gff.inputSummary)（\(out)，基于 GFF3 1-based 闭区间坐标统一标准化至 5'→3' 方向），并与进化树叶节点及保守结构域架构按行严格对齐生成三联矢量图。"
             )
         }
 
@@ -548,7 +609,8 @@ public enum MethodsProvenanceGenerator {
         for ev in events {
             let params = ev.parameters.keys.sorted().map { "\($0)=\(ev.parameters[$0] ?? "")" }.joined(separator: "; ")
             let src = ev.isBundled ? "Local/Bundled" : "External/API"
-            lines.append("| \(iso.string(from: ev.timestamp)) | \(ev.category.rawValue) | \(ev.toolName) | \(ev.toolVersion) | \(src) | \(params) | \(ev.outputSummary) |")
+            let ver = cleanVersionString(ev.toolVersion, toolName: ev.toolName)
+            lines.append("| \(iso.string(from: ev.timestamp)) | \(ev.category.rawValue) | \(ev.toolName) | \(ver) | \(src) | \(params) | \(ev.outputSummary) |")
         }
         return lines.joined(separator: "\n")
     }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Upload the staged SeqBench v0.6.0 Zenodo bundle using the Zenodo Deposit API v1.
+"""Upload a staged SeqBench Zenodo bundle using the Zenodo Deposit API v1.
 
 Safety defaults:
   - Reads Personal Access Token from environment variable `ZENODO_TOKEN` (never hardcoded).
@@ -17,7 +17,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
-DEFAULT_BUNDLE = Path("/Users/lixiang/Work/02_software/03_macos_tools/MacVector/release_artifacts/zenodo_v0.6.0")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_BUNDLE = REPO_ROOT / "release_artifacts" / "zenodo_v0.6.1"
 
 
 def verify_checksums(bundle_dir: Path) -> list[Path]:

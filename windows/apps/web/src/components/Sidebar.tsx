@@ -10,6 +10,7 @@ import {
   Moon,
   PanelRightClose,
   Settings,
+  ShieldCheck,
   Sparkles,
   Sun
 } from "lucide-react";
@@ -34,6 +35,7 @@ export const Sidebar: React.FC = () => {
     openWorkspace,
     importFile,
     setShowMethods,
+    setShowDataHealth,
     setShowPasteModal,
     setShowSettings,
     toggleFileSidebar
@@ -196,7 +198,7 @@ export const Sidebar: React.FC = () => {
       </div>
 
       <div className="p-2.5 border-t border-slate-200/70 dark:border-zinc-800 space-y-1.5">
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
           <button
             onClick={() => void saveWorkspace()}
             className="flex items-center justify-center gap-1 px-1.5 py-1.5 text-[11px] font-medium rounded-lg bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700"
@@ -217,6 +219,13 @@ export const Sidebar: React.FC = () => {
           >
             <FileText className="w-3 h-3" />
             {t(language, "方法", "Methods")}
+          </button>
+          <button
+            onClick={() => setShowDataHealth(true)}
+            className="flex items-center justify-center gap-1 px-1.5 py-1.5 text-[11px] font-medium rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/20"
+          >
+            <ShieldCheck className="w-3 h-3" />
+            {t(language, "数据体检", "Health")}
           </button>
         </div>
         <div className="flex gap-1.5">

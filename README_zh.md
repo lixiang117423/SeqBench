@@ -8,7 +8,7 @@
 2. **多序列比对（10 种算法）**：支持本地/内嵌 **MAFFT**（`Auto` / `L-INS-i` / `G-INS-i` / `E-INS-i` / `FFT-NS-2`）、**MUSCLE 5**（`PPP` / `Super5`）、**Clustal Omega**、**Kalign 4** 及纯内置渐进比对（k-mer UPGMA + Gotoh 仿射罚分 + BLOSUM62，零外部依赖），自动处理含空格/特殊符号序列名并实时输出 stderr 日志。
 3. **MacVector 风格比对编辑器与 SeqLogo 矢量共识**：多序列文件打开即进入四标签工作区（`编辑器` | `矩阵` | `进化树` | `文本`），具备 MacVector Classic 经典四色边框碱基格（`A` 黄 / `T` 红 / `G` 绿 / `C` 蓝）、10 bp 坐标尺、序列名中间截断、**矢量 SeqLogo**（信息量 Bits / 相对频率 % / SeqLogo + 经典 IUPAC 双轨 / 经典 IUPAC）、原地 `DNA ↔ AA (+1/+2/+3)` 翻译、`Dots` 差异高亮、自动换行与分组（`0/3/10`）、两两相似度与差异矩阵（支持 TSV/CSV 导出），以及 FASTA / Clustal / 矢量 PDF / 高清 PNG 导出。
 4. **系统发育树（8 种方法 + 6 种距离模型）**：内置纯代码实现的 `NJ`、`BioNJ`、`UPGMA`、`WPGMA`、`最大简约法（MP）`（Fitch + NNI + Bootstrap），支持 `p-distance` / `JC69` / `K2P` / `TN93` / `Poisson` / `Kimura Protein` 距离模型；同时集成 **FastTree**、**IQ-TREE 2/3** 与 **RAxML-NG 2**，支持矩形/环形布局、Phylogram/Cladogram 模式、中点定根、点击外群重定根、阶梯排序、支持率阈值过滤及 Newick / SVG / PDF / PNG 导出。
-5. **基因家族出版级工作流、分子克隆套件与可复现溯源（v0.6.1，macOS & Windows 双端同步）**：内置 **HMMER 3.4**（macOS 端内嵌 `hmmsearch`/`hmmscan`/`hmmpress`，Windows 端自动检测本地安装，附公开 Pfam 示例模型 `PF03106`/`PF00931`）、**GFF3** 基因结构解析与**进化树 + 结构域 + 外显子-内含子三联矢量图**（PDF/SVG/600 DPI PNG）、离线 **ExPASy ProtParam**、**NEB 酶切与虚拟电泳胶**、**PCR/RT-qPCR 引物设计**、**本地 / 可选在线 BLAST**、**可选在线 EBI InterProScan**、跨端便携 `.seqbench` 工作区以及一键导出中英文 **Methods + 溯源表 + BibTeX + JSON**。
+5. **基因家族出版级工作流、前置数据体检、湿实验加样方案与本地 MCP（v0.7.0，macOS & Windows 双端同步）**：内置 **HMMER 3.4**（macOS 端内嵌 `hmmsearch`/`hmmscan`/`hmmpress`，Windows 端自动检测本地安装，附公开 Pfam 示例模型 `PF03106`/`PF00931`）、**GFF3** 基因结构解析与**进化树 + 结构域 + 外显子-内含子三联矢量图**（PDF/SVG/600 DPI PNG）、**前置 FASTA/GFF3 脏数据体检与一键自愈网关**、离线 **ExPASy ProtParam**、**NEB 酶切与虚拟电泳胶**、**PCR/RT-qPCR 引物设计**及 **20/50 µL 湿实验加样方案导出**、**本地零幻觉 MCP Server**（`windows/packages/mcp-server/`，9 个确定性工具供 AI Agent 调用）、**本地 / 可选在线 BLAST**、**可选在线 EBI InterProScan**、跨端便携 `.seqbench` 工作区以及一键导出中英文 **Methods + 溯源表 + BibTeX + JSON**。
 6. **线程自适应与中英文实时切换**：自动线程数默认使用本机逻辑核心数的一半（可在设置或单次运行弹窗覆盖）；默认简体中文界面，可通过设置（`⌘,`）、菜单栏或工具栏地球图标免重启实时切换至 English。
 
 ## 可复现性能基准、公开案例与第三方协议合规
@@ -36,10 +36,10 @@
 swift test
 
 # 构建自包含 SeqBench.app（含 AppIcon.icns、10 个内嵌引擎与 UTI 关联）并生成拖拽安装 DMG
-VERSION=0.6.1 bash scripts/build_dmg.sh
+VERSION=0.7.0 bash scripts/build_dmg.sh
 
 # 打开生成的 DMG
-open build/SeqBench-0.6.1.dmg
+open build/SeqBench-0.7.0.dmg
 ```
 
 ### Windows 桌面版（Tauri v2 + React 19）

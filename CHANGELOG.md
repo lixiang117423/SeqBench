@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.7.0 (2026-12-18 21:04)
+- **AI-Era Deterministic Architecture Upgrade (macOS & Windows + MCP)**:
+  - **Local Deterministic MCP Server (`windows/packages/mcp-server/`)**: Added zero-dependency JSON-RPC 2.0 stdio Model Context Protocol server (`seqbench-mcp`, `protocolVersion: 2024-11-05`, bundled via `esbuild` to `dist/cli.mjs`) exposing 9 strictly deterministic, zero-hallucination tools backed by `@seqbench/bio-core` (`seq_audit_and_repair_data`, `seq_protparam`, `seq_nucleic_properties`, `seq_restriction_digest`, `seq_design_primers`, `seq_alignment_stats`, `seq_parse_hmmer_and_gff3`, `seq_build_tree`, and `seq_export_provenance`) with zero external API keys.
+  - **Pre-Import Dirty-Data Self-Healing Gateway (`DataHealthGateway.swift` & `dataHealth.ts`)**: Added bilingual diagnostic and 1-click auto-repair engine + interactive modals (`DataHealthSheet.swift` on macOS, `DataHealthModal.tsx` on Windows) detecting and repairing UTF-8 BOM, CRLF, non-ASCII/space CLI path hazards, illegal non-IUPAC chars, duplicate FASTA IDs, empty records, GTF-to-GFF3 attributes, missing parent `gene`/`mRNA` rows, `.1`/`-T1` isoform suffix mismatches, and 1-based coordinate anomalies (warning against 0-based BED shifts).
+  - **Wet-Lab Bench Protocol Export (`BenchProtocolGenerator.swift` & `benchProtocol.ts`)**: Added deterministic 20 µL / 50 µL pipetting recipe and thermal cycling program generators (Markdown & TSV) with >10% glycerol star-activity safeguards, wired directly into macOS (`RestrictionDigestView.swift`, `PrimerDesignView.swift`) and Windows (`MolecularToolsView.tsx`).
+  - **Manuscript & Visual Sync**: Updated `Figure1_Architecture_Workflow`, `Graphical_Abstract`, `SeqBench_iMeta_Manuscript.{md,docx}`, `Cover_Letter_iMeta.md`, and `CITATION.cff` to `v0.7.0` with contact email `lixiang117423@gmail.com`.
+
+## v0.6.2 (2026-12-18 20:35)
+- **Windows Large-File Viewport-Locked Canvas & Performance Fix (`windows/`)**:
+  - Replaced full-document `<canvas>` sizing in `AlignmentCanvas.tsx` (which overflowed Chromium/WebView2's ~32,767 px max backing dimension into a blank white canvas on `166 seqs × 82,424 bp` in `Wrap` mode) with a **viewport-locked sticky `<canvas>`** (`<= 4096 × dpr` backing store), `ResizeObserver`, `requestAnimationFrame`-coalesced scrolling, exact 2D row/column/block culling (`alignmentViewport.ts`), pinned sequence name column in Continuous mode, and safe offscreen/viewport fallback PNG export.
+  - Optimized `@seqbench/bio-core` (`alignment.ts`, `parsers.ts`): added **virtual right-padding** (`>2,000,000` cells) in `createUnalignedWorkspace` without materializing trailing `'-'` strings, refactored `computeAlignmentStatistics` to a zero-allocation `Uint32Array(128)` histogram + 4-bit DNA IUPAC bitmask, added lazy on-demand `computeColumnLogoProfile`/`getColumnLogoProfile` for huge alignments, and padded virtual slices in `formatClustal`.
+  - Updated `AlignmentWorkspace.tsx` to auto-select **Continuous** mode when `sequences.length > 100` (matching macOS `v0.5.6+`) and compute Clustal/FASTA `exportText` lazily only when the `Text` tab is active.
+  - Added `vitest` regression tests on synthetic `166 × 82,424` datasets verifying virtual right-padding, lazy SeqLogo accuracy, and bounded viewport culling in both Wrapped and Continuous modes.
+- ***iMeta* Graphical Abstract & Manuscript Polish (`manuscript/`)**:
+  - Added `manuscript/scripts/plot_graphical_abstract.py` rendering a 180 mm × 100 mm *iMeta* **Graphical Abstract** (`PDF` with Type 42 fonts, `SVG`, and 600 DPI `PNG`) embedding verified 5-replicate M4 benchmark charts and the 3-panel *AtWRKY* miniature.
+  - Audited and polished `manuscript/SeqBench_iMeta_Manuscript.md` (corrected `.seqbench` archive size to 151 KB, aligned `Jalview 2.11.5.1` Table 1 headers, added Graphical Abstract legend, synced Windows `v0.6.2` Discussion note) and rebuilt/verified `manuscript/SeqBench_iMeta_Manuscript.docx`.
+
 ## v0.6.1 (2026-12-18 20:04)
 - **Pre-Submission Audit Fixes (*iMeta* & *Bioinformatics* Readiness)**:
   - **Repository Compliance & Cross-Platform Honesty**: Added root MIT `LICENSE` and `CITATION.cff` (CFF 1.2.0); updated `THIRD_PARTY_LICENSES.md` (synced with dual-hash check into `windows/apps/desktop/src-tauri/resources/`), `Table 1`, `README.md`, and `README_zh.md` to truthfully distinguish macOS arm64 (10 bundled binaries) vs. Windows x64 (4 bundled + auto-detected external binaries); removed all hardcoded personal paths across `benchmarks/`, `examples/`, and `scripts/`.

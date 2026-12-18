@@ -216,6 +216,31 @@ struct RestrictionDigestView: View {
                         let tsv = RestrictionEngine.fragmentsToTSV(combinedFragments, sequenceName: record.name)
                         viewModel.saveText(tsv, defaultName: "\(record.name)_digest_fragments.tsv", allowedExtensions: ["tsv"])
                     }
+                    Divider()
+                    Button(viewModel.t("导出湿实验加样方案 20 µL (.md)...", "Export Bench Protocol 20 µL (.md)...")) {
+                        let chosen = RestrictionEngine.standardEnzymes.filter { selectedEnzymeNames.contains($0.name) }
+                        let proto = BenchProtocolGenerator.generateDigestProtocol(
+                            sequenceName: record.name,
+                            enzymes: chosen,
+                            fragments: combinedFragments,
+                            topology: topology,
+                            totalVolumeUl: 20,
+                            language: viewModel.language
+                        )
+                        viewModel.saveText(proto.markdown, defaultName: "\(record.name)_digest_protocol_20uL.md", allowedExtensions: ["md"])
+                    }
+                    Button(viewModel.t("导出湿实验加样方案 50 µL (.md)...", "Export Bench Protocol 50 µL (.md)...")) {
+                        let chosen = RestrictionEngine.standardEnzymes.filter { selectedEnzymeNames.contains($0.name) }
+                        let proto = BenchProtocolGenerator.generateDigestProtocol(
+                            sequenceName: record.name,
+                            enzymes: chosen,
+                            fragments: combinedFragments,
+                            topology: topology,
+                            totalVolumeUl: 50,
+                            language: viewModel.language
+                        )
+                        viewModel.saveText(proto.markdown, defaultName: "\(record.name)_digest_protocol_50uL.md", allowedExtensions: ["md"])
+                    }
                 } label: {
                     Label(viewModel.t("导出表", "Export TSV"), systemImage: "tablecells")
                 }

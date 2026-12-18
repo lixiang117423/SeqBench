@@ -11,13 +11,135 @@ import {
   ungapped
 } from "./models";
 
-const STANDARD_NUCLEIC = new Set(["A", "C", "G", "T", "U"]);
-const STANDARD_PROTEIN = new Set("ACDEFGHIKLMNPQRSTVWY".split(""));
+export const VIRTUAL_PADDING_CELL_THRESHOLD = 2_000_000;
 
-const STRONG_GROUPS = ["STA", "NEQK", "NHQK", "NDEQ", "QHRK", "MILV", "MILF", "HY", "FYW"].map((g) => new Set(g.split("")));
-const WEAK_GROUPS = ["CSA", "ATV", "SAG", "STNK", "STPA", "SGND", "SNDEQK", "NDEQHK", "NEQHRK", "FVLIM", "HFY"].map(
-  (g) => new Set(g.split(""))
-);
+const VALID_NUC_ASCII = new Uint8Array(128);
+for (const ch of "ACGTU") VALID_NUC_ASCII[ch.charCodeAt(0)] = 1;
+
+const VALID_AA_ASCII = new Uint8Array(128);
+for (const ch of "ACDEFGHIKLMNPQRSTVWY") VALID_AA_ASCII[ch.charCodeAt(0)] = 1;
+
+// 4-bit DNA IUPAC lookup table (A=1, C=2, G=4, T/U=8)
+const DNA_BITMASK = new Uint8Array(128);
+DNA_BITMASK[65] = 1;  // A
+DNA_BITMASK[67] = 2;  // C
+DNA_BITMASK[71] = 4;  // G
+DNA_BITMASK[84] = 8;  // T
+DNA_BITMASK[85] = 8;  // U
+DNA_BITMASK[82] = 5;  // R = A|G
+DNA_BITMASK[89] = 10; // Y = C|T
+DNA_BITMASK[83] = 6;  // S = C|G
+DNA_BITMASK[87] = 9;  // W = A|T
+DNA_BITMASK[75] = 12; // K = G|T
+DNA_BITMASK[77] = 3;  // M = A|C
+DNA_BITMASK[66] = 14; // B = C|G|T
+DNA_BITMASK[68] = 13; // D = A|G|T
+DNA_BITMASK[72] = 11; // H = A|C|T
+DNA_BITMASK[86] = 7;  // V = A|C|G
+const BITMASK_TO_IUPAC = ["-", "A", "C", "M", "G", "R", "S", "V", "T", "W", "Y", "H", "K", "D", "B", "N"];
+
+// 26-bit AA group bitmasks (A=bit0 .. Z=bit25) for zero-allocation Clustal similarity checks
+function aaGroupMask(group: string): number {
+  let mask = 0;
+  for (let i = 0; i < group.length; i++) {
+    mask |= 1 << (group.charCodeAt(i) - 65);
+  }
+  return mask;
+}
+const STRONG_GROUP_MASKS = ["STA", "NEQK", "NHQK", "NDEQ", "QHRK", "MILV", "MILF", "HY", "FYW"].map(aaGroupMask);
+const WEAK_GROUP_MASKS = [
+  "CSA", "ATV", "SAG", "STNK", "STPA", "SGND", "SNDEQK", "NDEQHK", "NEQHRK", "FVLIM", "HFY"
+].map(aaGroupMask);
+
+const DASH_CODE = 45; // '-'
+
+function maxSequenceLength(sequences: SequenceRecord[]): number {
+  let maxLen = 0;
+  for (let i = 0; i < sequences.length; i++) {
+    const len = sequences[i].rawSequence.length;
+    if (len > maxLen) maxLen = len;
+  }
+  return maxLen;
+}
+
+function buildColumnLogoFromCounts(
+  counts: Uint32Array,
+  seenCodes: Uint8Array,
+  seenLen: number,
+  validMask: Uint8Array,
+  nSeq: number,
+  maxBits: number
+): ColumnLogoProfile {
+  let validLogoCount = 0;
+  for (let i = 0; i < seenLen; i++) {
+    const code = seenCodes[i];
+    if (validMask[code]) validLogoCount += counts[code];
+  }
+  if (validLogoCount === 0) {
+    return { totalBits: 0, maxBits, occupancy: 0, letters: [] };
+  }
+  const occupancy = validLogoCount / nSeq;
+  let entropy = 0;
+  for (let i = 0; i < seenLen; i++) {
+    const code = seenCodes[i];
+    if (!validMask[code]) continue;
+    const p = counts[code] / validLogoCount;
+    if (p > 0) entropy -= p * Math.log2(p);
+  }
+  const totalBits = Math.max(0, occupancy * Math.max(0, maxBits - entropy));
+  const letters: LogoLetter[] = [];
+  for (let i = 0; i < seenLen; i++) {
+    const code = seenCodes[i];
+    if (!validMask[code]) continue;
+    const cnt = counts[code];
+    const pValid = cnt / validLogoCount;
+    letters.push({
+      symbol: String.fromCharCode(code),
+      frequency: cnt / nSeq,
+      bits: pValid * totalBits
+    });
+  }
+  letters.sort((a, b) => {
+    if (Math.abs(a.bits - b.bits) > 1e-12) return a.bits - b.bits;
+    if (Math.abs(a.frequency - b.frequency) > 1e-12) return a.frequency - b.frequency;
+    return a.symbol < b.symbol ? -1 : a.symbol > b.symbol ? 1 : 0;
+  });
+  return { totalBits, maxBits, occupancy, letters };
+}
+
+export function computeColumnLogoProfile(
+  sequences: SequenceRecord[],
+  col: number,
+  type: SequenceType
+): ColumnLogoProfile {
+  const nuc = isNucleic(type);
+  const maxBits = nuc ? Math.log2(4) : Math.log2(20);
+  const nSeq = sequences.length;
+  if (nSeq === 0 || col < 0) {
+    return { totalBits: 0, maxBits, occupancy: 0, letters: [] };
+  }
+  const validMask = nuc ? VALID_NUC_ASCII : VALID_AA_ASCII;
+  const counts = new Uint32Array(128);
+  const seenCodes = new Uint8Array(128);
+  let seenLen = 0;
+
+  for (let row = 0; row < nSeq; row++) {
+    const raw = sequences[row].rawSequence;
+    if (col >= raw.length) continue;
+    const code = raw.charCodeAt(col);
+    if (code === DASH_CODE || code >= 128) continue;
+    if (counts[code] === 0) seenCodes[seenLen++] = code;
+    counts[code]++;
+  }
+
+  return buildColumnLogoFromCounts(counts, seenCodes, seenLen, validMask, nSeq, maxBits);
+}
+
+export function getColumnLogoProfile(alignment: AlignmentResult, col: number): ColumnLogoProfile {
+  const existing = alignment.statistics.logoColumns[col];
+  if (existing) return existing;
+  return computeColumnLogoProfile(alignment.sequences, col, alignment.sequenceType);
+}
 
 export function iupacCodeForBases(bases: Set<string>): string {
   const expanded = new Set<string>();
@@ -66,115 +188,127 @@ export function computeAlignmentStatistics(sequences: SequenceRecord[], type: Se
   }
 
   const nSeq = sequences.length;
-  const maxLen = Math.max(...sequences.map((s) => s.rawSequence.length));
+  const maxLen = maxSequenceLength(sequences);
   const nuc = isNucleic(type);
   const maxBits = nuc ? Math.log2(4) : Math.log2(20);
-  const validAlphabet = nuc ? STANDARD_NUCLEIC : STANDARD_PROTEIN;
+  const validMask = nuc ? VALID_NUC_ASCII : VALID_AA_ASCII;
+  const eagerLogo = nSeq * maxLen <= VIRTUAL_PADDING_CELL_THRESHOLD;
 
-  let consensus = "";
-  let iupacConsensus = "";
-  let clustalSymbols = "";
-  const isColumnConserved: boolean[] = [];
-  const conservationScores: number[] = [];
-  const logoColumns: ColumnLogoProfile[] = [];
+  const rawSeqs: string[] = new Array(nSeq);
+  const seqLens = new Int32Array(nSeq);
+  for (let r = 0; r < nSeq; r++) {
+    const raw = sequences[r].rawSequence;
+    rawSeqs[r] = raw;
+    seqLens[r] = raw.length;
+  }
+
+  const consensusArr: string[] = new Array(maxLen);
+  const iupacArr: string[] = new Array(maxLen);
+  const clustalArr: string[] = new Array(maxLen);
+  const isColumnConserved: boolean[] = new Array(maxLen);
+  const conservationScores: number[] = new Array(maxLen);
+  const logoColumns: ColumnLogoProfile[] = eagerLogo ? new Array(maxLen) : [];
+
+  const counts = new Uint32Array(128);
+  const seenCodes = new Uint8Array(128);
   let identicalColumns = 0;
 
   for (let col = 0; col < maxLen; col++) {
-    const counts = new Map<string, number>();
-    const logoCounts = new Map<string, number>();
-    const uniqueNonGap = new Set<string>();
+    let seenLen = 0;
     let nonGapCount = 0;
-    let validLogoCount = 0;
 
     for (let row = 0; row < nSeq; row++) {
-      const ch = sequences[row].rawSequence[col] ?? "-";
-      if (ch !== "-") {
-        counts.set(ch, (counts.get(ch) ?? 0) + 1);
-        nonGapCount++;
-        uniqueNonGap.add(ch);
-        if (validAlphabet.has(ch)) {
-          logoCounts.set(ch, (logoCounts.get(ch) ?? 0) + 1);
-          validLogoCount++;
-        }
-      }
+      if (col >= seqLens[row]) continue;
+      const code = rawSeqs[row].charCodeAt(col);
+      if (code === DASH_CODE || code >= 128) continue;
+      if (counts[code] === 0) seenCodes[seenLen++] = code;
+      counts[code]++;
+      nonGapCount++;
     }
 
     if (nonGapCount === 0) {
-      consensus += "-";
-      iupacConsensus += "-";
-      isColumnConserved.push(false);
-      conservationScores.push(0);
-      clustalSymbols += " ";
-      logoColumns.push({ totalBits: 0, maxBits, occupancy: 0, letters: [] });
+      consensusArr[col] = "-";
+      iupacArr[col] = "-";
+      isColumnConserved[col] = false;
+      conservationScores[col] = 0;
+      clustalArr[col] = " ";
+      if (eagerLogo) {
+        logoColumns[col] = { totalBits: 0, maxBits, occupancy: 0, letters: [] };
+      }
       continue;
     }
 
-    if (validLogoCount === 0) {
-      logoColumns.push({ totalBits: 0, maxBits, occupancy: 0, letters: [] });
-    } else {
-      const occupancy = validLogoCount / nSeq;
-      let entropy = 0;
-      for (const cnt of logoCounts.values()) {
-        const p = cnt / validLogoCount;
-        if (p > 0) entropy -= p * Math.log2(p);
-      }
-      const totalBits = Math.max(0, occupancy * Math.max(0, maxBits - entropy));
-      const letters: LogoLetter[] = [];
-      for (const [symbol, cnt] of logoCounts.entries()) {
-        const pValid = cnt / validLogoCount;
-        letters.push({
-          symbol,
-          frequency: cnt / nSeq,
-          bits: pValid * totalBits
-        });
-      }
-      letters.sort((a, b) => {
-        if (Math.abs(a.bits - b.bits) > 1e-12) return a.bits - b.bits;
-        if (Math.abs(a.frequency - b.frequency) > 1e-12) return a.frequency - b.frequency;
-        return a.symbol.localeCompare(b.symbol);
-      });
-      logoColumns.push({ totalBits, maxBits, occupancy, letters });
+    if (eagerLogo) {
+      logoColumns[col] = buildColumnLogoFromCounts(counts, seenCodes, seenLen, validMask, nSeq, maxBits);
     }
 
-    let topChar = "-";
+    let topCode = DASH_CODE;
     let topCount = -1;
-    for (const [ch, cnt] of counts.entries()) {
-      if (cnt > topCount || (cnt === topCount && ch < topChar)) {
-        topChar = ch;
+    let dnaBits = 0;
+    let aaBits = 0;
+    let aaAllUpperAlpha = true;
+
+    for (let i = 0; i < seenLen; i++) {
+      const code = seenCodes[i];
+      const cnt = counts[code];
+      if (cnt > topCount || (cnt === topCount && code < topCode)) {
+        topCode = code;
         topCount = cnt;
       }
+      if (nuc) {
+        dnaBits |= DNA_BITMASK[code] || 15;
+      } else if (code >= 65 && code <= 90) {
+        aaBits |= 1 << (code - 65);
+      } else {
+        aaAllUpperAlpha = false;
+      }
+      counts[code] = 0;
     }
+
+    const topChar = String.fromCharCode(topCode);
     const score = topCount / nSeq;
-    const isConserved = nonGapCount === nSeq && uniqueNonGap.size === 1;
-    consensus += topChar;
-    iupacConsensus += nuc ? iupacCodeForBases(uniqueNonGap) : topChar;
-    isColumnConserved.push(isConserved);
-    conservationScores.push(score);
+    const isConserved = nonGapCount === nSeq && seenLen === 1;
+    consensusArr[col] = topChar;
+    iupacArr[col] = nuc ? BITMASK_TO_IUPAC[dnaBits] : topChar;
+    isColumnConserved[col] = isConserved;
+    conservationScores[col] = score;
 
     if (isConserved) {
       identicalColumns++;
-      clustalSymbols += "*";
-    } else if (!nuc && nonGapCount === nSeq) {
-      const subsetOf = (g: Set<string>) => Array.from(uniqueNonGap).every((c) => g.has(c));
-      if (STRONG_GROUPS.some(subsetOf)) clustalSymbols += ":";
-      else if (WEAK_GROUPS.some(subsetOf)) clustalSymbols += ".";
-      else clustalSymbols += " ";
+      clustalArr[col] = "*";
+    } else if (!nuc && nonGapCount === nSeq && aaAllUpperAlpha) {
+      let sym = " ";
+      for (let g = 0; g < STRONG_GROUP_MASKS.length; g++) {
+        if ((aaBits & ~STRONG_GROUP_MASKS[g]) === 0) {
+          sym = ":";
+          break;
+        }
+      }
+      if (sym === " ") {
+        for (let g = 0; g < WEAK_GROUP_MASKS.length; g++) {
+          if ((aaBits & ~WEAK_GROUP_MASKS[g]) === 0) {
+            sym = ".";
+            break;
+          }
+        }
+      }
+      clustalArr[col] = sym;
     } else if (score >= 0.8) {
-      clustalSymbols += ":";
+      clustalArr[col] = ":";
     } else if (score >= 0.5) {
-      clustalSymbols += ".";
+      clustalArr[col] = ".";
     } else {
-      clustalSymbols += " ";
+      clustalArr[col] = " ";
     }
   }
 
   return {
     alignmentLength: maxLen,
-    consensus,
-    iupacConsensus,
+    consensus: consensusArr.join(""),
+    iupacConsensus: iupacArr.join(""),
     isColumnConserved,
     conservationScores,
-    clustalSymbols,
+    clustalSymbols: clustalArr.join(""),
     identicalColumns,
     variableColumns: Math.max(0, maxLen - identicalColumns),
     identityPercentage: maxLen > 0 ? (identicalColumns / maxLen) * 100 : 0,
@@ -206,16 +340,20 @@ export function createAlignmentResult(params: {
 }
 
 export function createUnalignedWorkspace(name: string, sequences: SequenceRecord[]): AlignmentResult {
-  const maxLen = Math.max(0, ...sequences.map((s) => s.rawSequence.length));
+  const maxLen = maxSequenceLength(sequences);
   const allEqual = sequences.every((s) => s.rawSequence.length === maxLen);
   const hasGap = sequences.some((s) => s.rawSequence.includes("-"));
   const engine: AlignmentEngine = allEqual && hasGap && sequences.length >= 2 ? "mafftAuto" : "unaligned";
-  const padded = sequences.map((s) =>
-    s.rawSequence.length === maxLen
-      ? s
-      : { ...s, rawSequence: s.rawSequence + "-".repeat(maxLen - s.rawSequence.length) }
-  );
-  return createAlignmentResult({ name, engine, sequences: padded });
+  // 超大未比对矩阵（>200万单元格）启用虚拟右填充，避免在内存中物化巨量尾随 '-'
+  const useVirtualPadding = !allEqual && sequences.length * maxLen > VIRTUAL_PADDING_CELL_THRESHOLD;
+  const resolved = useVirtualPadding
+    ? sequences
+    : sequences.map((s) =>
+        s.rawSequence.length === maxLen
+          ? s
+          : { ...s, rawSequence: s.rawSequence + "-".repeat(maxLen - s.rawSequence.length) }
+      );
+  return createAlignmentResult({ name, engine, sequences: resolved });
 }
 
 // MARK: - 成对相似度矩阵

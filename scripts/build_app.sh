@@ -4,7 +4,7 @@ set -euo pipefail
 # SeqBench 原生 macOS .app 打包脚本（含 AppIcon.icns 与完整 UTI 默认应用关联；禁 rm / 禁 /tmp）
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-VERSION="${VERSION:-0.6.1}"
+VERSION="${VERSION:-0.7.0}"
 BREW_PREFIX="$(brew --prefix 2>/dev/null || echo /opt/homebrew)"
 BUILD_DIR="${PROJECT_DIR}/build"
 APP_BUNDLE="${BUILD_DIR}/SeqBench.app"

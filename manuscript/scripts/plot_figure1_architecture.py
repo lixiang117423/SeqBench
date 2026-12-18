@@ -106,7 +106,7 @@ def main() -> None:
     ax.text(
         0.50,
         0.968,
-        "SeqBench Local-First Architecture & End-to-End Sequence-to-Publication Workflow",
+        "SeqBench v0.7.0: Local-First Deterministic Workbench (Human GUI + Agent MCP Dual-Mode)",
         ha="center",
         va="center",
         fontsize=9.2,
@@ -161,8 +161,8 @@ def main() -> None:
     )
     draw_box(
         ax, 0.715, 0.785, 0.270, 0.120,
-        "Trees & Portable Workspaces",
-        "Newick Trees (.nwk/.treefile)\nCross-Platform .seqbench Archives",
+        "Pre-Import Data Health Gateway",
+        "Auto-Fix BOM/CRLF · Dup IDs · GTF→GFF3\nOrphan Parents · .1 Suffix · 1-Based Audit",
         fc="#EFF6FF", ec="#0072B2", title_color="#005A8D",
     )
 
@@ -181,8 +181,8 @@ def main() -> None:
     )
     draw_box(
         ax, 0.715, 0.525, 0.270, 0.165,
-        "Opt-In APIs & Cross-Platform Core",
-        "Offline-by-Default Web Opt-In:\nEBI InterProScan 5 · NCBI QBlast\nWindows Companion (Tauri v2 / Rust):\nShared @seqbench/bio-core & DEFLATE",
+        "Local Deterministic MCP & Win Core",
+        "seqbench-mcp (9 Zero-Hallucination Tools)\nJSON-RPC 2.0 Stdio · Zero LLM API Keys\nWindows Companion (Tauri v2 / Rust):\nViewport-Locked Canvas · Opt-In Web APIs",
         fc="#F0FDF4", ec="#009E73", title_color="#065F46",
     )
 
@@ -210,8 +210,8 @@ def main() -> None:
     )
     draw_box(
         ax, x3_0 + (w3 + gap3) * 3, 0.275, w3, 0.150,
-        "Cloning & Properties",
-        "Offline ExPASy ProtParam\nGC% & CpG Island Scanner\n186 NEB Virtual Gel\nSantaLucia/Owczarzy PCR",
+        "Cloning & Bench Protocols",
+        "Offline ExPASy ProtParam\nGC% & CpG Island Scanner\n186 NEB Gel + 20/50 µL Mix\nSantaLucia PCR + Protocols",
         fc="#FFFBEB", ec="#E69F00", title_color="#92400E",
     )
 
@@ -224,8 +224,8 @@ def main() -> None:
     )
     draw_box(
         ax, 0.420, 0.045, 0.275, 0.130,
-        "Structured Data Tables",
-        "Batch ProtParam Table (TSV)\nHMMER / InterPro / BLAST Tables\nPairwise Identity & Diff Matrices",
+        "Structured Tables & Bench Recipes",
+        "Batch ProtParam · HMMER / BLAST TSV\n20/50 µL PCR & Digest Pipetting Sheets\nGlycerol Star-Activity Safeguard Checks",
         fc="#FDF2F8", ec="#CC79A7", title_color="#831843",
     )
     draw_box(

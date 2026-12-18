@@ -3,6 +3,9 @@ import { deflateRawSync, deflateSync as zlibDeflateSync } from "node:zlib";
 import {
   ALL_DISTANCE_MODELS,
   INTERPRO_DATABASE_OPTIONS,
+  MAX_CANVAS_CSS_SIDE,
+  MAX_SCROLL_CSS_EXTENT,
+  VIRTUAL_PADDING_CELL_THRESHOLD,
   analyzeNucleic,
   analyzePrimer,
   analyzeProtein,
@@ -13,11 +16,16 @@ import {
   buildMaximumParsimonyTree,
   calculatePrimerTm,
   candidateLookupKeys,
-  cpgIslandsToTSV,
+  clampCanvasViewport,
+  computeAlignmentLayoutMetrics,
   computeAlignmentStatistics,
+  computeColumnLogoProfile,
   computeDistanceMatrix,
   computePairwiseMatrix,
+  computeVisibleWindow,
+  cpgIslandsToTSV,
   createAlignmentResult,
+  createUnalignedWorkspace,
   decodeWorkspaceFromBase64,
   decodeWorkspace,
   defaultGeneFamilyFigureConfig,
@@ -34,6 +42,7 @@ import {
   findPrimerBindingSites,
   formatClustal,
   generateMethodsProvenance,
+  getColumnLogoProfile,
   hmmerDisplayAccession,
   hmmerHitsToFeatures,
   hmmerReportToInterProAnalyses,
@@ -559,5 +568,105 @@ describe("Wave 1 bio engines", () => {
     expect(aa.isStable).toBe(true);
     const summary = proteinPropertiesSummaryText(aa);
     expect(summary).toContain("Stable");
+  });
+
+  it("handles 166x82,424 large unaligned datasets with virtual right-padding and lazy SeqLogo", () => {
+    const nSeq = 166;
+    const maxLen = 82424;
+    expect(nSeq * maxLen).toBeGreaterThan(VIRTUAL_PADDING_CELL_THRESHOLD);
+
+    const longSeq = "ACGT".repeat(maxLen / 4);
+    const shortSeq = "ACGT".repeat(250); // 1,000 bp
+    const seqs = Array.from({ length: nSeq }, (_, i) => ({
+      id: `seq_${i}`,
+      name: `Gene_${i + 1}`,
+      description: "",
+      rawSequence: i === 0 ? longSeq : shortSeq,
+      type: "dna" as const,
+      features: []
+    }));
+
+    const t0 = performance.now();
+    const ws = createUnalignedWorkspace("Large_166x82424", seqs);
+    const elapsedMs = performance.now() - t0;
+
+    // 虚拟右填充：短序列不被物化填充到 82,424 bp
+    expect(ws.engine).toBe("unaligned");
+    expect(ws.sequences[0].rawSequence.length).toBe(maxLen);
+    expect(ws.sequences[1].rawSequence.length).toBe(1000);
+    expect(ws.statistics.alignmentLength).toBe(maxLen);
+    // 超大矩阵延迟计算 SeqLogo，不预分配 82,424 个对象
+    expect(ws.statistics.logoColumns).toHaveLength(0);
+    expect(elapsedMs).toBeLessThan(1500);
+
+    // 按需计算的 SeqLogo 与精确公式一致
+    const col0 = getColumnLogoProfile(ws, 0);
+    const col0Direct = computeColumnLogoProfile(ws.sequences, 0, "dna");
+    expect(col0.totalBits).toBeCloseTo(2.0, 5);
+    expect(col0.totalBits).toBeCloseTo(col0Direct.totalBits, 6);
+    expect(col0.letters[0].symbol).toBe("A");
+
+    // 尾随虚拟缺口列（第 1000 列仅第 1 条序列有碱基）
+    const col1000 = getColumnLogoProfile(ws, 1000);
+    expect(col1000.occupancy).toBeCloseTo(1 / nSeq, 6);
+    expect(col1000.totalBits).toBeCloseTo(2.0 / nSeq, 6);
+
+    // formatClustal 对虚拟右填充序列仍正确补齐 '-'
+    const smallVirtual = {
+      ...ws,
+      sequences: ws.sequences.slice(0, 2),
+      statistics: { ...ws.statistics, alignmentLength: 1020 }
+    };
+    const clu = formatClustal(smallVirtual, 60);
+    expect(clu).toContain("-".repeat(20));
+  });
+
+  it("locks viewport canvas backing size and culls 166x82,424 cells in both Wrapped and Continuous modes", () => {
+    const nSeq = 166;
+    const totalCols = 82424;
+    const clamped = clampCanvasViewport(1920, 1080);
+    expect(clamped.width).toBeLessThanOrEqual(MAX_CANVAS_CSS_SIDE);
+    expect(clamped.height).toBeLessThanOrEqual(MAX_CANVAS_CSS_SIDE);
+    expect(clamped.width * 2).toBeLessThan(32767);
+    expect(clamped.height * 2).toBeLessThan(32767);
+
+    // Continuous 模式：2D 行列裁剪
+    const contMetrics = computeAlignmentLayoutMetrics(nSeq, totalCols, {
+      wrapped: false,
+      lineLength: 70,
+      blockingSize: 0,
+      showCellBorders: true,
+      showRuler: true,
+      consensusStyle: "seqLogoAndClassic",
+      seqLogoHeight: 54,
+      fontSize: 12.5
+    });
+    expect(contMetrics.cssScrollW).toBeLessThanOrEqual(MAX_SCROLL_CSS_EXTENT);
+    expect(contMetrics.cssScrollH).toBeLessThanOrEqual(MAX_SCROLL_CSS_EXTENT);
+    const contWin = computeVisibleWindow(contMetrics, 250000, 1200, 1440, 900);
+    const contVisibleRows = contWin.lastRow - contWin.firstRow + 1;
+    const contVisibleCols = contWin.lastCol - contWin.firstCol + 1;
+    expect(contVisibleRows).toBeLessThan(60);
+    expect(contVisibleCols).toBeLessThan(150);
+    expect(contVisibleRows * contVisibleCols).toBeLessThan(10000);
+
+    // Wrapped 模式（70 bp/行，1,178 块，总高度 ~400 万 px）：按可见块裁剪
+    const wrapMetrics = computeAlignmentLayoutMetrics(nSeq, totalCols, {
+      wrapped: true,
+      lineLength: 70,
+      blockingSize: 0,
+      showCellBorders: true,
+      showRuler: true,
+      consensusStyle: "seqLogoAndClassic",
+      seqLogoHeight: 54,
+      fontSize: 12.5
+    });
+    expect(wrapMetrics.totalBlocks).toBe(Math.ceil(totalCols / 70));
+    expect(wrapMetrics.logicalH).toBeGreaterThan(3_000_000);
+    expect(wrapMetrics.cssScrollH).toBeLessThanOrEqual(MAX_SCROLL_CSS_EXTENT);
+    const wrapWin = computeVisibleWindow(wrapMetrics, 0, 1_500_000, 1440, 900);
+    const visibleBlocks = wrapWin.lastBlock - wrapWin.firstBlock + 1;
+    expect(visibleBlocks).toBeGreaterThanOrEqual(1);
+    expect(visibleBlocks).toBeLessThanOrEqual(2);
   });
 });

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlignmentColorScheme,
   AlignmentEngine,
@@ -63,8 +63,8 @@ export const AlignmentWorkspace: React.FC<{ alignment: AlignmentResult }> = ({ a
   const [translateFrame, setTranslateFrame] = useState<0 | 1 | 2 | 3>(0);
   const [geneticCode, setGeneticCode] = useState<GeneticCodeId>(1);
   const [textFormat, setTextFormat] = useState<"clustal" | "fasta">("clustal");
-  const [config, setConfig] = useState<Omit<AlignmentCanvasConfig, "darkMode">>({
-    wrapped: true,
+  const [config, setConfig] = useState<Omit<AlignmentCanvasConfig, "darkMode">>(() => ({
+    wrapped: alignment.sequences.length <= 100,
     lineLength: 70,
     blockingSize: 0,
     colorScheme: "macVectorClassic",
@@ -76,8 +76,16 @@ export const AlignmentWorkspace: React.FC<{ alignment: AlignmentResult }> = ({ a
     seqLogoHeight: 54,
     showIUPACConsensus: true,
     fontSize: 12.5
-  });
+  }));
   const [toolSeqId, setToolSeqId] = useState("");
+
+  // 与 macOS 端一致：超过 100 条序列时默认自动切换为横向连续模式
+  useEffect(() => {
+    setConfig((prev) => ({
+      ...prev,
+      wrapped: alignment.sequences.length <= 100
+    }));
+  }, [alignment.id, alignment.sequences.length]);
 
   const activeAlignment = useMemo(() => {
     if (!isNucleic(alignment.sequenceType) || translateFrame === 0) return alignment;
@@ -91,13 +99,12 @@ export const AlignmentWorkspace: React.FC<{ alignment: AlignmentResult }> = ({ a
 
   const toolSeq = alignment.sequences.find((s) => s.id === toolSeqId) ?? alignment.sequences[0];
 
-  const exportText = useMemo(
-    () =>
-      textFormat === "clustal"
-        ? formatClustal(activeAlignment, config.lineLength)
-        : formatFasta(activeAlignment.sequences, config.lineLength),
-    [activeAlignment, textFormat, config.lineLength]
-  );
+  const exportText = useMemo(() => {
+    if (activeAlignmentTab !== "text") return "";
+    return textFormat === "clustal"
+      ? formatClustal(activeAlignment, config.lineLength)
+      : formatFasta(activeAlignment.sequences, config.lineLength);
+  }, [activeAlignmentTab, activeAlignment, textFormat, config.lineLength]);
 
   const runnableForMenu = RUNNABLE_ALIGNMENT_ENGINES.filter((eng) => {
     const req = requiredToolForAlignment(eng);

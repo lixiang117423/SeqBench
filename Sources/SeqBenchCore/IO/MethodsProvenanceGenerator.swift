@@ -319,7 +319,7 @@ public enum ProvenanceCitationCatalog {
 public enum MethodsProvenanceGenerator {
     public static func generate(
         snapshot: WorkspaceSnapshot,
-        appVersion: String = "0.6.1"
+        appVersion: String = "0.7.0"
     ) -> MethodsProvenanceBundle {
         let events = synthesizedEvents(from: snapshot)
         var usedCitationKeys: [String] = []

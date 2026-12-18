@@ -40,7 +40,7 @@ def copy_verified(src: Path, dst: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Stage SeqBench Zenodo validation bundle.")
-    parser.add_argument("--version", default="0.6.1", help="Release version (default: 0.6.1)")
+    parser.add_argument("--version", default="0.7.0", help="Release version (default: 0.7.0)")
     args = parser.parse_args()
     version = args.version.lstrip("v")
 
@@ -70,6 +70,12 @@ def main() -> None:
         (bench_res / "Figure3_Benchmark.pdf", bundle / "figures" / "Figure3_Benchmark.pdf"),
         (bench_res / "Figure3_Benchmark.svg", bundle / "figures" / "Figure3_Benchmark.svg"),
         (bench_res / "Figure3_Benchmark.png", bundle / "figures" / "Figure3_Benchmark.png"),
+        (REPO / "manuscript" / "figures" / "Figure1_Architecture_Workflow.pdf", bundle / "figures" / "Figure1_Architecture_Workflow.pdf"),
+        (REPO / "manuscript" / "figures" / "Figure1_Architecture_Workflow.svg", bundle / "figures" / "Figure1_Architecture_Workflow.svg"),
+        (REPO / "manuscript" / "figures" / "Figure1_Architecture_Workflow.png", bundle / "figures" / "Figure1_Architecture_Workflow.png"),
+        (REPO / "manuscript" / "figures" / "Graphical_Abstract.pdf", bundle / "figures" / "Graphical_Abstract.pdf"),
+        (REPO / "manuscript" / "figures" / "Graphical_Abstract.svg", bundle / "figures" / "Graphical_Abstract.svg"),
+        (REPO / "manuscript" / "figures" / "Graphical_Abstract.png", bundle / "figures" / "Graphical_Abstract.png"),
         # Tables
         (bench_res / "Table1_Benchmark_Comparison.csv", bundle / "tables" / "Table1_Benchmark_Comparison.csv"),
         (bench_res / "Table1_Benchmark_Comparison.md", bundle / "tables" / "Table1_Benchmark_Comparison.md"),
@@ -89,6 +95,7 @@ def main() -> None:
         (REPO / "LICENSE", bundle / "LICENSE"),
         (REPO / "CITATION.cff", bundle / "CITATION.cff"),
         (REPO / "THIRD_PARTY_LICENSES.md", bundle / "THIRD_PARTY_LICENSES.md"),
+        (REPO / "windows" / "packages" / "mcp-server" / "README.md", bundle / "mcp" / "README.md"),
     ]
 
     for src, dst in mapping:
@@ -101,14 +108,16 @@ def main() -> None:
             "publication_date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
             "description": (
                 f"Reproducible validation package accompanying SeqBench v{version} (native macOS SwiftUI/CoreGraphics "
-                "and Windows Tauri v2/React sequence analysis workbench). Contains: (1) a portable cross-platform "
-                ".seqbench workspace for the public Arabidopsis thaliana TAIR10 WRKY gene family (all 72 canonical "
-                "proteins identified via genome-wide local HMMER 3.4 PF03106 scan, dual-HMM PF03106+PF00931 NB-ARC "
-                "domain annotation, MAFFT L-INS-i alignment, FastTree ML phylogeny, TAIR10 GFF3 exon-intron structures, "
-                "ProtParam Table S1, and auto-generated Methods/Provenance/BibTeX); (2) publication-ready vector "
-                "figures (Figures 1-3 in PDF, SVG, and 600 DPI PNG); and (3) reproducible 5-replicate cross-tool "
-                "benchmark scripts and raw timings comparing SeqBench against AliView 1.33, Jalview 2.11.5, "
-                "Unipro UGENE 53.1, and Biopython."
+                "and Windows Tauri v2/React local-first deterministic sequence analysis workbench with a pre-import "
+                "FASTA/GFF3 Data Health Gateway, 20/50 uL PCR/NEB digest bench protocol export, and a local "
+                "zero-hallucination stdio Model Context Protocol server seqbench-mcp). Contains: (1) a portable "
+                "cross-platform .seqbench workspace for the public Arabidopsis thaliana TAIR10 WRKY gene family "
+                "(all 72 canonical proteins identified via genome-wide local HMMER 3.4 PF03106 scan, dual-HMM "
+                "PF03106+PF00931 NB-ARC domain annotation, MAFFT L-INS-i alignment, FastTree ML phylogeny, TAIR10 "
+                "GFF3 exon-intron structures, ProtParam Table S1, and auto-generated Methods/Provenance/BibTeX); "
+                "(2) publication-ready vector figures and Graphical Abstract (PDF, SVG, and 600 DPI PNG); and "
+                "(3) reproducible 5-replicate cross-tool benchmark scripts and raw timings comparing SeqBench "
+                "against AliView 1.33, Jalview 2.11.5.1, Unipro UGENE 53.1, and Biopython."
             ),
             "creators": [{"name": "Li, Xiang", "affiliation": "Independent Researcher, Yazhou Bay Science and Technology City, Sanya, Hainan, China"}],
             "keywords": [

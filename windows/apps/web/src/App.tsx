@@ -9,6 +9,7 @@ import { AlignmentWorkspace } from "./components/AlignmentWorkspace";
 import { TreeWorkspace } from "./components/TreeWorkspace";
 import { PasteFastaModal, RunAlignmentModal, RunTreeModal, SettingsModal } from "./components/Modals";
 import { MethodsProvenanceModal } from "./components/MethodsProvenanceModal";
+import { DataHealthModal } from "./components/DataHealthModal";
 
 export const App: React.FC = () => {
   const {
@@ -107,6 +108,7 @@ export const App: React.FC = () => {
       <RunTreeModal />
       <SettingsModal />
       <MethodsProvenanceModal />
+      <DataHealthModal />
     </div>
   );
 };

@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_BUNDLE = REPO_ROOT / "release_artifacts" / "zenodo_v0.6.1"
+DEFAULT_BUNDLE = REPO_ROOT / "release_artifacts" / "zenodo_v0.7.0"
 
 
 def verify_checksums(bundle_dir: Path) -> list[Path]:

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag (e.g. v0.6.1)"
+        description: "Release tag (e.g. v0.7.0)"
         required: false
-        default: "v0.6.1"
+        default: "v0.7.0"
       publish_release:
         description: "Publish installers to GitHub Releases"
         type: boolean
@@ -50,6 +50,7 @@ jobs:
           npm ci
           npm run typecheck
           npm test
+          npm run build --workspace=@seqbench/mcp-server
 
       - name: Stage Windows x64 engines
         shell: pwsh
@@ -79,10 +80,10 @@ jobs:
       - name: Resolve version
         shell: bash
         run: |
-          RAW_TAG="${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag || 'v0.6.1' }}"
+          RAW_TAG="${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag || 'v0.7.0' }}"
           APP_VERSION="${RAW_TAG#v}"
           if [ -z "${APP_VERSION}" ]; then
-            APP_VERSION="0.6.1"
+            APP_VERSION="0.7.0"
           fi
           echo "APP_VERSION=${APP_VERSION}" >> "${GITHUB_ENV}"
           echo "Resolved macOS version: ${APP_VERSION}"

@@ -1,0 +1,17 @@
+{
+  "name": "@seqbench/mcp-server",
+  "version": "0.7.0",
+  "private": true,
+  "type": "module",
+  "description": "Local-first deterministic Model Context Protocol (MCP) server for SeqBench",
+  "bin": {
+    "seqbench-mcp": "./dist/cli.mjs"
+  },
+  "dependencies": {
+    "@seqbench/bio-core": "0.7.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "../../node_modules/.bin/esbuild src/cli.ts --bundle --platform=node --format=esm --outfile=dist/cli.mjs"
+  }
+}

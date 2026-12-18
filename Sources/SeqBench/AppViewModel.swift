@@ -34,6 +34,7 @@ public final class AppViewModel: ObservableObject {
     @Published public var showBlastSheet: Bool = false
     @Published public var showHMMERSheet: Bool = false
     @Published public var showMethodsSheet: Bool = false
+    @Published public var showDataHealthSheet: Bool = false
     @Published public var alignSheetPreselectedIDs: Set<UUID> = []
     @Published public var treeSheetSourceAlignmentID: UUID?
     @Published public var appendTargetAlignmentID: UUID?

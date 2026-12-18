@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use SeqBench in your research, please cite it using the metadata below."
 type: software
 title: "SeqBench: Local-first native sequence alignment, gene family visualization, and phylogeny workbench"
-version: "0.6.1"
+version: "0.7.0"
 date-released: "2026-12-18"
 license: MIT
 repository-code: "https://github.com/lixiang117423/SeqBench"
@@ -11,6 +11,7 @@ authors:
   - family-names: "Li"
     given-names: "Xiang"
     affiliation: "Independent Researcher, Yazhou Bay Science and Technology City, Sanya, Hainan, China"
+    email: "lixiang117423@gmail.com"
 keywords:
   - bioinformatics
   - multiple sequence alignment

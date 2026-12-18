@@ -133,6 +133,13 @@ struct ContentView: View {
                     .disabled(!viewModel.hasWorkspaceContent)
                     .help(viewModel.t("一键导出可投稿 Methods 段落、溯源表与 BibTeX", "Export Methods Paragraph, Provenance Table & BibTeX"))
 
+                    Button {
+                        viewModel.showDataHealthSheet = true
+                    } label: {
+                        Label(viewModel.t("体检", "Health"), systemImage: "checkmark.shield")
+                    }
+                    .help(viewModel.t("前置数据体检与 FASTA/GFF3 一键自愈网关", "Pre-Import Data Health & FASTA/GFF3 Self-Healing Gateway"))
+
                     Menu {
                         ForEach(AppLanguage.allCases) { lang in
                             Button {
@@ -194,6 +201,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $viewModel.showMethodsSheet) {
             MethodsProvenanceSheet(viewModel: viewModel)
+        }
+        .sheet(isPresented: $viewModel.showDataHealthSheet) {
+            DataHealthSheet(viewModel: viewModel)
         }
         .alert("SeqBench", isPresented: $viewModel.showAlert) {
             Button(viewModel.t("确定", "OK"), role: .cancel) {}

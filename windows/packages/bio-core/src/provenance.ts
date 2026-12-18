@@ -174,7 +174,7 @@ function localizeSummaryZH(text: string): string {
   return s;
 }
 
-export function generateMethodsProvenance(input: ProvenanceInput, appVersion = "0.6.1"): MethodsProvenanceBundle {
+export function generateMethodsProvenance(input: ProvenanceInput, appVersion = "0.7.0"): MethodsProvenanceBundle {
   const events = (input.events ?? []).slice().sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   const usedKeys: string[] = [];
   const seen = new Set<string>();

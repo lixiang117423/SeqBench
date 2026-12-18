@@ -291,6 +291,22 @@ struct PrimerDesignView: View {
                                 .font(.system(size: 13, weight: .semibold))
                             Spacer()
                             Button {
+                                if let pair = designedPairs.first(where: { $0.id == selectedPairID }) ?? designedPairs.first {
+                                    let proto = BenchProtocolGenerator.generatePCRProtocol(
+                                        sequenceName: record.name,
+                                        pair: pair,
+                                        totalVolumeUl: 20,
+                                        language: viewModel.language
+                                    )
+                                    viewModel.saveText(proto.markdown, defaultName: "\(record.name)_pcr_protocol_20uL.md", allowedExtensions: ["md"])
+                                }
+                            } label: {
+                                Label(viewModel.t("加样方案 (.md)", "Bench Protocol"), systemImage: "testtube.2")
+                            }
+                            .controlSize(.small)
+                            .disabled(designedPairs.isEmpty)
+
+                            Button {
                                 let tsv = PrimerDesignEngine.pairsToTSV(designedPairs, sequenceName: record.name)
                                 viewModel.saveText(tsv, defaultName: "\(record.name)_primers.tsv", allowedExtensions: ["tsv"])
                             } label: {

@@ -11,6 +11,8 @@ import {
   digestFragmentsToTSV,
   findCpGIslands,
   findAllCuts,
+  generateDigestBenchProtocol,
+  generatePcrBenchProtocol,
   hydropathyProfile,
   isNucleic,
   primerPresetParameters,
@@ -52,6 +54,7 @@ export const MolecularToolsView: React.FC<{ sequence: SequenceRecord; initialTab
   const [targetStart, setTargetStart] = useState("");
   const [targetEnd, setTargetEnd] = useState("");
   const [primerCheck, setPrimerCheck] = useState("");
+  const [protocolVolUl, setProtocolVolUl] = useState<20 | 50>(20);
 
   const protein = useMemo(() => (!nucleic ? analyzeProtein(sequence.rawSequence, sequence.name) : null), [sequence, nucleic]);
   const nuc = useMemo(() => (nucleic ? analyzeNucleic(sequence) : null), [sequence, nucleic]);
@@ -257,6 +260,32 @@ export const MolecularToolsView: React.FC<{ sequence: SequenceRecord; initialTab
               >
                 <Download className="w-3.5 h-3.5" /> {t(language, "片段 TSV", "Fragments TSV")}
               </button>
+              <div className="flex gap-1.5">
+                <select
+                  value={protocolVolUl}
+                  onChange={(e) => setProtocolVolUl(Number(e.target.value) as 20 | 50)}
+                  className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                >
+                  <option value={20}>20 µL</option>
+                  <option value={50}>50 µL</option>
+                </select>
+                <button
+                  onClick={() => {
+                    const proto = generateDigestBenchProtocol({
+                      sequenceName: sequence.name,
+                      enzymes: selectedEnzymes,
+                      fragments,
+                      topology,
+                      totalVolumeUl: protocolVolUl,
+                      language
+                    });
+                    void saveTextDownload(proto.markdown, `${sequence.name}_digest_protocol_${protocolVolUl}uL.md`);
+                  }}
+                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-medium flex items-center justify-center gap-1"
+                >
+                  <TestTubes className="w-3.5 h-3.5" /> {t(language, "加样方案", "Protocol")}
+                </button>
+              </div>
             </div>
             <div className="space-y-3 min-w-0">
               <div className="rounded-xl border border-slate-200 dark:border-zinc-800 overflow-hidden" dangerouslySetInnerHTML={{ __html: renderVirtualGelSVG(fragments, ladder, agarose) }} />
@@ -304,6 +333,32 @@ export const MolecularToolsView: React.FC<{ sequence: SequenceRecord; initialTab
               >
                 <Download className="w-3.5 h-3.5" /> {t(language, "引物 TSV", "Primers TSV")}
               </button>
+              <div className="flex gap-1.5">
+                <select
+                  value={protocolVolUl}
+                  onChange={(e) => setProtocolVolUl(Number(e.target.value) as 20 | 50)}
+                  className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                >
+                  <option value={20}>20 µL</option>
+                  <option value={50}>50 µL</option>
+                </select>
+                <button
+                  disabled={pairs.length === 0}
+                  onClick={() => {
+                    if (pairs.length === 0) return;
+                    const proto = generatePcrBenchProtocol({
+                      sequenceName: sequence.name,
+                      pair: pairs[0],
+                      totalVolumeUl: protocolVolUl,
+                      language
+                    });
+                    void saveTextDownload(proto.markdown, `${sequence.name}_pcr_protocol_${protocolVolUl}uL.md`);
+                  }}
+                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-medium flex items-center justify-center gap-1 disabled:opacity-40"
+                >
+                  <TestTubes className="w-3.5 h-3.5" /> {t(language, "PCR 加样方案", "PCR Protocol")}
+                </button>
+              </div>
               <div className="pt-2 border-t border-slate-200 dark:border-zinc-800">
                 <div className="font-semibold mb-1">{t(language, "引物检查器", "Primer Checker")}</div>
                 <input value={primerCheck} onChange={(e) => setPrimerCheck(e.target.value)} placeholder="5'-ACGT...-3'" className="w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-transparent font-mono" />

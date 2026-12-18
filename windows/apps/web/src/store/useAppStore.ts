@@ -169,6 +169,7 @@ interface AppState {
   showInspector: boolean;
   showFileSidebar: boolean;
   showMethods: boolean;
+  showDataHealth: boolean;
   treeModalAlignmentId: string | null;
 
   initHost: () => Promise<void>;
@@ -182,6 +183,7 @@ interface AppState {
   autoDetectTools: () => Promise<void>;
   setShowSettings: (v: boolean) => void;
   setShowMethods: (v: boolean) => void;
+  setShowDataHealth: (v: boolean) => void;
   setInterProSettings: (s: InterProSettings) => void;
   setBlastSettings: (s: BlastSettings) => void;
   setShowPasteModal: (v: boolean) => void;
@@ -259,6 +261,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   alertMessage: null,
   showSettings: false,
   showMethods: false,
+  showDataHealth: false,
   showPasteModal: false,
   showAlignModal: false,
   showTreeModal: false,
@@ -315,6 +318,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setShowSettings: (showSettings) => set({ showSettings }),
   setShowMethods: (showMethods) => set({ showMethods }),
+  setShowDataHealth: (showDataHealth) => set({ showDataHealth }),
   setInterProSettings: (interProSettings) => {
     try { localStorage.setItem("SeqBench.Win.InterProSettings.v1", JSON.stringify(interProSettings)); } catch { /* ignore */ }
     set({ interProSettings });

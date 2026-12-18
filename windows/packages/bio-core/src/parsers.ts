@@ -177,9 +177,11 @@ export function formatClustal(alignment: AlignmentResult, lineWidth = 60): strin
 
   for (let start = 0; start < len; start += lineWidth) {
     const end = Math.min(len, start + lineWidth);
+    const width = end - start;
     for (const seq of alignment.sequences) {
       const label = seq.name.slice(0, maxNameLen).padEnd(maxNameLen + 2, " ");
-      const slice = seq.rawSequence.slice(start, end);
+      const rawSlice = seq.rawSequence.slice(start, end);
+      const slice = rawSlice.length < width ? rawSlice.padEnd(width, "-") : rawSlice;
       out.push(`${label}${slice}`);
     }
     out.push(`${" ".repeat(maxNameLen + 2)}${symbols.slice(start, end)}`);

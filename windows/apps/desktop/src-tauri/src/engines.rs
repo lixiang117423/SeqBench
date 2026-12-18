@@ -23,6 +23,10 @@ pub struct ToolPaths {
     pub iqtree_path: String,
     pub raxml_ng_path: String,
     #[serde(default)]
+    pub blast_bin_dir: String,
+    #[serde(default)]
+    pub hmmer_bin_dir: String,
+    #[serde(default)]
     pub thread_count: usize,
 }
 
@@ -150,6 +154,30 @@ fn find_executable(dirs_list: &[PathBuf], names: &[&str]) -> String {
     String::new()
 }
 
+fn find_dir_containing(dirs_list: &[PathBuf], names: &[&str]) -> String {
+    for dir in dirs_list {
+        for name in names {
+            if dir.join(name).is_file() {
+                return dir.to_string_lossy().to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+fn exe_in_dir(bin_dir: &str, names: &[&str]) -> String {
+    if bin_dir.trim().is_empty() {
+        return String::new();
+    }
+    for name in names {
+        let full = Path::new(bin_dir).join(name);
+        if full.is_file() {
+            return full.to_string_lossy().to_string();
+        }
+    }
+    String::new()
+}
+
 pub fn detect_all_tools(app: &AppHandle) -> ToolPaths {
     let search_dirs = candidate_search_dirs(app);
     ToolPaths {
@@ -160,11 +188,13 @@ pub fn detect_all_tools(app: &AppHandle) -> ToolPaths {
         fast_tree_path: find_executable(&search_dirs, &["FastTree.exe", "fasttree.exe", "FastTree", "fasttree"]),
         iqtree_path: find_executable(&search_dirs, &["iqtree3.exe", "iqtree2.exe", "iqtree.exe", "iqtree3", "iqtree2", "iqtree"]),
         raxml_ng_path: find_executable(&search_dirs, &["raxml-ng.exe", "raxml-ng"]),
+        blast_bin_dir: find_dir_containing(&search_dirs, &["blastn.exe", "blastn"]),
+        hmmer_bin_dir: find_dir_containing(&search_dirs, &["hmmsearch.exe", "hmmsearch"]),
         thread_count: 0,
     }
 }
 
-fn build_cmd(executable: &str, args: &[String], work_dir: &Path, extra_env: &HashMap<String, String>) -> Command {
+pub(crate) fn build_cmd(executable: &str, args: &[String], work_dir: &Path, extra_env: &HashMap<String, String>) -> Command {
     let mut cmd = if cfg!(windows) && executable.to_lowercase().ends_with(".bat") {
         let mut c = Command::new("cmd.exe");
         c.arg("/C").arg(executable).args(args);
@@ -253,10 +283,12 @@ pub fn probe_all_tools(paths: &ToolPaths) -> Vec<ToolStatus> {
         probe_one_tool("FastTree", &paths.fast_tree_path, &["-help"]),
         probe_one_tool("IQ-TREE", &paths.iqtree_path, &["--version"]),
         probe_one_tool("RAxML-NG", &paths.raxml_ng_path, &["--version"]),
+        probe_one_tool("BLAST+", &exe_in_dir(&paths.blast_bin_dir, &["blastn.exe", "blastn"]), &["-version"]),
+        probe_one_tool("HMMER", &exe_in_dir(&paths.hmmer_bin_dir, &["hmmsearch.exe", "hmmsearch"]), &["-h"]),
     ]
 }
 
-fn make_scratch_dir(prefix: &str) -> Result<PathBuf, String> {
+pub(crate) fn make_scratch_dir(prefix: &str) -> Result<PathBuf, String> {
     let base = dirs::home_dir()
         .ok_or_else(|| "Unable to resolve user home directory".to_string())?
         .join("tmp")

@@ -77,5 +77,12 @@ try {
     Write-Warning "Clustal Omega download skipped: $_"
 }
 
+# Optional: NCBI BLAST+ / HMMER are NOT downloaded here. SeqBench auto-detects
+# externally installed blastn (in the BLAST+ bin/ dir) and hmmsearch (in the
+# HMMER bin/ dir) via ToolPaths.blast_bin_dir / ToolPaths.hmmer_bin_dir.
+# Install them manually and point SeqBench at their bin/ directories:
+#   - BLAST+: https://ftp.ncbi.nlm.nih.gov/blast/executables/blast+/LATEST/
+#   - HMMER:  http://hmmer.org/download.html
+
 Write-Host "== Staged Windows engines =="
 Get-ChildItem $BinDir | Format-Table Name, Length

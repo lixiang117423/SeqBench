@@ -13,12 +13,16 @@ import {
   requiredToolForAlignment,
   translateAlignmentInPlace
 } from "@seqbench/bio-core";
-import { AlignLeft, Download, FileText, GitBranch, Grid3x3, PanelLeft, PanelRight, Table2 } from "lucide-react";
+import { AlignLeft, Download, FileText, FlaskConical, GitBranch, Grid3x3, Network, PanelLeft, PanelRight, Rocket, Scissors, Shapes, Table2 } from "lucide-react";
 import { useAppStore } from "../store/useAppStore";
 import { colorSchemeLabel, consensusStyleLabel, engineLabel, t } from "../i18n/zhEn";
 import { AlignmentCanvas, AlignmentCanvasConfig, AlignmentCanvasHandle } from "./AlignmentCanvas";
 import { PairwiseMatrixView } from "./PairwiseMatrixView";
 import { TreeWorkspace } from "./TreeWorkspace";
+import { BlastView } from "./BlastView";
+import { DomainsView } from "./DomainsView";
+import { GeneFamilyFigureView } from "./GeneFamilyFigureView";
+import { MolecularToolsView } from "./MolecularToolsView";
 import { saveDataUrlDownload, saveTextDownload } from "../bridge/tauriBridge";
 
 const CONSENSUS_STYLES: ConsensusDisplayStyle[] = [
@@ -73,6 +77,7 @@ export const AlignmentWorkspace: React.FC<{ alignment: AlignmentResult }> = ({ a
     showIUPACConsensus: true,
     fontSize: 12.5
   });
+  const [toolSeqId, setToolSeqId] = useState("");
 
   const activeAlignment = useMemo(() => {
     if (!isNucleic(alignment.sequenceType) || translateFrame === 0) return alignment;
@@ -83,6 +88,8 @@ export const AlignmentWorkspace: React.FC<{ alignment: AlignmentResult }> = ({ a
     () => [...trees].reverse().find((tr) => tr.sourceAlignmentId === alignment.id) ?? null,
     [trees, alignment.id]
   );
+
+  const toolSeq = alignment.sequences.find((s) => s.id === toolSeqId) ?? alignment.sequences[0];
 
   const exportText = useMemo(
     () =>
@@ -119,7 +126,12 @@ export const AlignmentWorkspace: React.FC<{ alignment: AlignmentResult }> = ({ a
                 ["editor", t(language, "编辑器", "Editor"), Grid3x3],
                 ["matrix", t(language, "相似度矩阵", "Matrix"), Table2],
                 ["tree", t(language, "进化树", "Tree"), GitBranch],
-                ["text", t(language, "纯文本", "Text"), FileText]
+                ["text", t(language, "纯文本", "Text"), FileText],
+                ["geneFamily", t(language, "基因家族", "Gene Family"), Network],
+                ["domains", t(language, "结构域", "Domains"), Shapes],
+                ["blast", "BLAST", Rocket],
+                ["properties", t(language, "理化性质", "Properties"), FlaskConical],
+                ["cloning", t(language, "克隆工具", "Cloning"), Scissors]
               ] as const
             ).map(([tab, label, Icon]) => {
               const active = activeAlignmentTab === tab;
@@ -462,6 +474,24 @@ export const AlignmentWorkspace: React.FC<{ alignment: AlignmentResult }> = ({ a
               <pre className="flex-1 overflow-auto p-3 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-xs font-mono">
                 {exportText}
               </pre>
+            </div>
+          )}
+          {activeAlignmentTab === "geneFamily" && <GeneFamilyFigureView alignment={activeAlignment} />}
+          {activeAlignmentTab === "domains" && <DomainsView alignment={activeAlignment} />}
+          {activeAlignmentTab === "blast" && <BlastView alignment={activeAlignment} />}
+          {(activeAlignmentTab === "properties" || activeAlignmentTab === "cloning") && toolSeq && (
+            <div className="h-full flex flex-col min-h-0">
+              <div className="px-4 py-1.5 border-b border-slate-200/80 dark:border-zinc-800 flex items-center gap-2 text-xs">
+                <span className="text-slate-500">{t(language, "序列", "Sequence")}</span>
+                <select value={toolSeq.id} onChange={(e) => setToolSeqId(e.target.value)} className="px-2 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 max-w-80">
+                  {alignment.sequences.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex-1 min-h-0">
+                <MolecularToolsView sequence={toolSeq} initialTab={activeAlignmentTab === "properties" ? undefined : "restriction"} />
+              </div>
             </div>
           )}
         </div>

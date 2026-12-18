@@ -2,26 +2,46 @@ import { create } from "zustand";
 import {
   AlignmentEngine,
   AlignmentResult,
+  BlastReport,
+  BlastSettings,
+  BlastProgram,
   DistanceModel,
   FastTreeModel,
+  GFF3ParseResult,
+  HMMERReport,
+  HMMERMode,
+  InterProSettings,
+  InterProWorkspaceReport,
   PhyloNode,
+  ProvenanceEvent,
   SequenceRecord,
   ToolPaths,
   ToolStatus,
   TreeMethod,
   TreeResult,
+  WorkspaceSnapshot,
   buildDistanceTree,
   buildMaximumParsimonyTree,
   createAlignmentResult,
   createUnalignedWorkspace,
+  decodeWorkspace,
+  defaultInterProSettings,
   demoDNASequences,
   demoProteinSequences,
+  emptyWorkspaceSnapshot,
+  encodeWorkspace,
   isBuiltInTreeMethod,
   ladderize,
   loadSequencesFromText,
+  makeProvenanceEvent,
   midpointRoot,
+  parseBlastJSON2,
+  parseBlastOutfmt6,
   parseFasta,
+  parseGFF3,
+  parseHMMERDomtblout,
   parseNewick,
+  parseSnapGene,
   progressiveAlign,
   renameLeaves,
   rerootOutgroup,
@@ -29,11 +49,18 @@ import {
   uid
 } from "@seqbench/bio-core";
 import {
+  DesktopToolPaths,
   detectHostTools,
   getHostCpuCount,
+  loadAutosaveWorkspace,
+  openWorkspaceFile,
   probeHostTools,
+  runLocalBlast,
+  runLocalHmmer,
   runExternalAlignment,
-  runExternalTree
+  runExternalTree,
+  autosaveWorkspace,
+  saveWorkspaceFile
 } from "../bridge/tauriBridge";
 import { AppLanguage } from "../i18n/zhEn";
 
@@ -43,13 +70,13 @@ export type SelectionState =
   | { kind: "alignment"; id: string }
   | { kind: "tree"; id: string };
 
-export type AlignmentTab = "editor" | "matrix" | "tree" | "text";
+export type AlignmentTab = "editor" | "matrix" | "tree" | "text" | "geneFamily" | "properties" | "cloning" | "domains" | "blast";
 
 const TOOL_PATHS_KEY = "SeqBench.Win.ToolPaths.v1";
 const LANG_KEY = "SeqBench.Win.Lang.v1";
 
-function loadSavedPaths(): ToolPaths {
-  const empty: ToolPaths = {
+function loadSavedPaths(): DesktopToolPaths {
+  const empty: DesktopToolPaths = {
     mafftPath: "",
     musclePath: "",
     clustaloPath: "",
@@ -57,6 +84,8 @@ function loadSavedPaths(): ToolPaths {
     fastTreePath: "",
     iqtreePath: "",
     raxmlNGPath: "",
+    blastBinDir: "",
+    hmmerBinDir: "",
     threadCount: 0
   };
   try {
@@ -68,6 +97,50 @@ function loadSavedPaths(): ToolPaths {
   }
 }
 
+function buildSnapshot(s: AppState): WorkspaceSnapshot {
+  const sel = s.selection;
+  const selId = sel.kind === "alignment" ? sel.id : "";
+  const workspaceName = selId
+    ? s.alignments.find((a) => a.id === selId)?.name ?? "SeqBench Workspace"
+    : "SeqBench Workspace";
+  return {
+    schemaVersion: 2,
+    savedAt: new Date().toISOString(),
+    workspaceName,
+    sequences: s.sequences,
+    alignments: s.alignments as unknown[],
+    trees: s.trees as unknown[],
+    hmmerReportsByAlignment: s.hmmerReportsByAlignment,
+    interProReportsByAlignment: s.interProReportsByAlignment,
+    blastReportsByAlignment: s.blastReportsByAlignment,
+    geneStructuresByAlignment: s.gff3ByAlignment,
+    provenanceEvents: s.provenanceEvents,
+    selection: s.selection,
+    activeAlignmentTabRaw: s.activeAlignmentTab
+  };
+}
+
+function applySnapshot(snapshot: WorkspaceSnapshot): void {
+  const alignments = (snapshot.alignments ?? []) as unknown as AlignmentResult[];
+  const trees = (snapshot.trees ?? []) as unknown as TreeResult[];
+  const selection = (snapshot.selection as SelectionState | undefined) ?? { kind: "welcome" };
+  const rawTab = snapshot.activeAlignmentTabRaw as AlignmentTab | undefined;
+  const validTabs: AlignmentTab[] = ["editor", "matrix", "tree", "text", "geneFamily", "properties", "cloning", "domains", "blast"];
+  const activeAlignmentTab: AlignmentTab = rawTab && validTabs.includes(rawTab) ? rawTab : "editor";
+  useAppStore.setState({
+    sequences: snapshot.sequences ?? [],
+    alignments,
+    trees,
+    hmmerReportsByAlignment: (snapshot.hmmerReportsByAlignment as Record<string, HMMERReport>) ?? {},
+    interProReportsByAlignment: (snapshot.interProReportsByAlignment as Record<string, InterProWorkspaceReport>) ?? {},
+    blastReportsByAlignment: (snapshot.blastReportsByAlignment as Record<string, BlastReport>) ?? {},
+    gff3ByAlignment: (snapshot.geneStructuresByAlignment as Record<string, GFF3ParseResult>) ?? {},
+    provenanceEvents: (snapshot.provenanceEvents as ProvenanceEvent[]) ?? [],
+    selection,
+    activeAlignmentTab
+  });
+}
+
 interface AppState {
   language: AppLanguage;
   darkMode: boolean;
@@ -77,8 +150,15 @@ interface AppState {
   trees: TreeResult[];
   selection: SelectionState;
   activeAlignmentTab: AlignmentTab;
-  toolPaths: ToolPaths;
+  toolPaths: DesktopToolPaths;
   toolStatuses: ToolStatus[];
+  hmmerReportsByAlignment: Record<string, HMMERReport>;
+  interProReportsByAlignment: Record<string, InterProWorkspaceReport>;
+  blastReportsByAlignment: Record<string, BlastReport>;
+  gff3ByAlignment: Record<string, GFF3ParseResult>;
+  provenanceEvents: ProvenanceEvent[];
+  interProSettings: InterProSettings;
+  blastSettings: BlastSettings;
   isRunningJob: boolean;
   jobTitle: string;
   alertMessage: string | null;
@@ -88,6 +168,7 @@ interface AppState {
   showTreeModal: boolean;
   showInspector: boolean;
   showFileSidebar: boolean;
+  showMethods: boolean;
   treeModalAlignmentId: string | null;
 
   initHost: () => Promise<void>;
@@ -97,9 +178,12 @@ interface AppState {
   toggleFileSidebar: () => void;
   setSelection: (sel: SelectionState) => void;
   setActiveAlignmentTab: (tab: AlignmentTab) => void;
-  setToolPaths: (paths: ToolPaths) => Promise<void>;
+  setToolPaths: (paths: DesktopToolPaths) => Promise<void>;
   autoDetectTools: () => Promise<void>;
   setShowSettings: (v: boolean) => void;
+  setShowMethods: (v: boolean) => void;
+  setInterProSettings: (s: InterProSettings) => void;
+  setBlastSettings: (s: BlastSettings) => void;
   setShowPasteModal: (v: boolean) => void;
   setShowAlignModal: (v: boolean) => void;
   openTreeModal: (alignmentId?: string) => void;
@@ -125,6 +209,28 @@ interface AppState {
     threads?: number;
     stayInAlignmentTab?: boolean;
   }) => Promise<void>;
+  runLocalBlast: (params: {
+    alignmentId: string;
+    program: string;
+    databasePath: string;
+    isFastaSubject: boolean;
+    outfmt: number;
+  }) => Promise<void>;
+  runLocalHmmer: (params: {
+    alignmentId: string;
+    mode: string;
+    hmmProfilePaths: string[];
+    thresholdMode: string;
+    evalue: number;
+  }) => Promise<void>;
+  loadGff3ForAlignment: (alignmentId: string, text: string, sourceName?: string) => void;
+  setInterProReport: (alignmentId: string, report: InterProWorkspaceReport) => void;
+  recordProvenance: (ev: ProvenanceEvent) => void;
+  saveWorkspace: () => Promise<void>;
+  openWorkspace: () => Promise<void>;
+  loadAutoSavedWorkspace: () => Promise<void>;
+  autosaveWorkspace: () => Promise<void>;
+  importFile: (file: File) => Promise<void>;
   transformTree: (treeId: string, fn: (root: PhyloNode) => PhyloNode) => void;
   resetTree: (treeId: string) => void;
   isToolAvailable: (name: string) => boolean;
@@ -137,6 +243,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   sequences: [],
   alignments: [],
   trees: [],
+  hmmerReportsByAlignment: {},
+  interProReportsByAlignment: {},
+  blastReportsByAlignment: {},
+  gff3ByAlignment: {},
+  provenanceEvents: [],
+  interProSettings: defaultInterProSettings(),
+  blastSettings: { isOnlineEnabled: false, email: "", savedLocalDatabases: [] },
   selection: { kind: "welcome" },
   activeAlignmentTab: "editor",
   toolPaths: loadSavedPaths(),
@@ -145,6 +258,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   jobTitle: "",
   alertMessage: null,
   showSettings: false,
+  showMethods: false,
   showPasteModal: false,
   showAlignModal: false,
   showTreeModal: false,
@@ -155,7 +269,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   initHost: async () => {
     const [cpus, detected] = await Promise.all([getHostCpuCount(), detectHostTools()]);
     const saved = get().toolPaths;
-    const merged: ToolPaths = {
+    const merged: DesktopToolPaths = {
       mafftPath: saved.mafftPath || detected.mafftPath,
       musclePath: saved.musclePath || detected.musclePath,
       clustaloPath: saved.clustaloPath || detected.clustaloPath,
@@ -163,6 +277,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       fastTreePath: saved.fastTreePath || detected.fastTreePath,
       iqtreePath: saved.iqtreePath || detected.iqtreePath,
       raxmlNGPath: saved.raxmlNGPath || detected.raxmlNGPath,
+      blastBinDir: saved.blastBinDir || detected.blastBinDir,
+      hmmerBinDir: saved.hmmerBinDir || detected.hmmerBinDir,
       threadCount: saved.threadCount ?? 0
     };
     const statuses = await probeHostTools(merged);
@@ -198,6 +314,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setShowSettings: (showSettings) => set({ showSettings }),
+  setShowMethods: (showMethods) => set({ showMethods }),
+  setInterProSettings: (interProSettings) => {
+    try { localStorage.setItem("SeqBench.Win.InterProSettings.v1", JSON.stringify(interProSettings)); } catch { /* ignore */ }
+    set({ interProSettings });
+  },
+  setBlastSettings: (blastSettings) => {
+    try { localStorage.setItem("SeqBench.Win.BlastSettings.v1", JSON.stringify(blastSettings)); } catch { /* ignore */ }
+    set({ blastSettings });
+  },
   setShowPasteModal: (showPasteModal) => set({ showPasteModal }),
   setShowAlignModal: (showAlignModal) => set({ showAlignModal }),
   openTreeModal: (alignmentId) =>
@@ -421,6 +546,184 @@ export const useAppStore = create<AppState>((set, get) => ({
     } catch (e) {
       set({ isRunningJob: false, alertMessage: (e as Error).message });
     }
+  },
+
+  runLocalBlast: async ({ alignmentId, program, databasePath, isFastaSubject, outfmt }) => {
+    const state = get();
+    const aln = state.alignments.find((a) => a.id === alignmentId);
+    if (!aln || aln.sequences.length === 0) {
+      set({ alertMessage: "No sequences available for BLAST." });
+      return;
+    }
+    set({ isRunningJob: true, jobTitle: `Running ${program}...` });
+    try {
+      const resp = await runLocalBlast({
+        sequences: aln.sequences,
+        program,
+        databasePath,
+        isFastaSubject,
+        blastBinDir: state.toolPaths.blastBinDir,
+        threads: state.toolPaths.threadCount,
+        outfmt
+      });
+      const queries = outfmt === 6
+        ? parseBlastOutfmt6(resp.stdout, program as BlastProgram, databasePath || "Local", aln.sequences[0]?.rawSequence.replace(/-/g, "").length || 1)
+        : parseBlastJSON2(resp.stdout, program as BlastProgram, databasePath || "Local", false);
+      const report: BlastReport = {
+        id: uid("blast"),
+        title: `${aln.name} vs ${databasePath || "Local"}`,
+        program: program as BlastProgram,
+        mode: isFastaSubject ? "local_sequences" : "local_database",
+        databaseLabel: databasePath || "Local",
+        createdAt: new Date().toISOString(),
+        queries,
+        localSubjectFASTA: {}
+      };
+      set((s) => ({
+        isRunningJob: false,
+        blastReportsByAlignment: { ...s.blastReportsByAlignment, [alignmentId]: report },
+        provenanceEvents: [
+          ...s.provenanceEvents,
+          makeProvenanceEvent("blast", program, "BLAST+", `${aln.sequences.length} queries`, `${queries.reduce((n, q) => n + q.hits.length, 0)} hits`, ["blastplus"], { db: databasePath })
+        ]
+      }));
+    } catch (e) {
+      set({ isRunningJob: false, alertMessage: (e as Error).message });
+    }
+  },
+
+  runLocalHmmer: async ({ alignmentId, mode, hmmProfilePaths, thresholdMode, evalue }) => {
+    const state = get();
+    const aln = state.alignments.find((a) => a.id === alignmentId);
+    if (!aln || aln.sequences.length === 0) {
+      set({ alertMessage: "No sequences available for HMMER." });
+      return;
+    }
+    set({ isRunningJob: true, jobTitle: `Running ${mode}...` });
+    try {
+      const resp = await runLocalHmmer({
+        mode,
+        sequences: aln.sequences,
+        hmmProfilePaths,
+        thresholdMode,
+        domainIevalueCutoff: evalue,
+        hmmerBinDir: state.toolPaths.hmmerBinDir,
+        threads: state.toolPaths.threadCount
+      });
+      const idToRecord: Record<string, SequenceRecord> = {};
+      aln.sequences.forEach((seq, i) => {
+        idToRecord[`seq_${i}`] = seq;
+      });
+      const hits = parseHMMERDomtblout(resp.domtblout, mode as HMMERMode, idToRecord, thresholdMode === "evalue" ? evalue : undefined);
+      const report: HMMERReport = {
+        id: uid("hmmer"),
+        createdAt: new Date().toISOString(),
+        mode: mode as HMMERMode,
+        hmmerVersion: resp.hmmerVersion,
+        hmmProfileNames: hmmProfilePaths.map((p) => p.split(/[\\/]/).pop() ?? p),
+        thresholdSummary: thresholdMode === "evalue" ? `E <= ${evalue}` : `--${thresholdMode}`,
+        hits,
+        sequenceLengths: {},
+        commandLineSummary: resp.commandLine
+      };
+      set((s) => ({
+        isRunningJob: false,
+        hmmerReportsByAlignment: { ...s.hmmerReportsByAlignment, [alignmentId]: report },
+        provenanceEvents: [
+          ...s.provenanceEvents,
+          makeProvenanceEvent("hmmer", `HMMER (${mode})`, resp.hmmerVersion, `${aln.sequences.length} sequences`, `${hits.length} domain hits`, ["hmmer"], { profiles: report.hmmProfileNames.join(", ") })
+        ]
+      }));
+    } catch (e) {
+      set({ isRunningJob: false, alertMessage: (e as Error).message });
+    }
+  },
+
+  loadGff3ForAlignment: (alignmentId, text, sourceName = "annotations.gff3") => {
+    try {
+      const result = parseGFF3(text, sourceName);
+      set((s) => ({
+        gff3ByAlignment: { ...s.gff3ByAlignment, [alignmentId]: result },
+        provenanceEvents: [
+          ...s.provenanceEvents,
+          makeProvenanceEvent("gff3", "SeqBench GFF3 Parser", "SeqBench", sourceName, `${result.totalGenesParsed} gene models`, [], { source: sourceName })
+        ]
+      }));
+    } catch (e) {
+      set({ alertMessage: (e as Error).message });
+    }
+  },
+
+  setInterProReport: (alignmentId, report) =>
+    set((s) => ({ interProReportsByAlignment: { ...s.interProReportsByAlignment, [alignmentId]: report } })),
+
+  recordProvenance: (ev) => set((s) => ({ provenanceEvents: [...s.provenanceEvents, ev] })),
+
+  saveWorkspace: async () => {
+    const snapshot = buildSnapshot(get());
+    const bytes = encodeWorkspace(snapshot);
+    await saveWorkspaceFile("SeqBench_Workspace.seqbench", bytes);
+  },
+
+  openWorkspace: async () => {
+    const data = await openWorkspaceFile();
+    if (!data) return;
+    try {
+      applySnapshot(decodeWorkspace(data.bytes));
+    } catch (e) {
+      set({ alertMessage: `Workspace decode error: ${(e as Error).message}` });
+    }
+  },
+
+  loadAutoSavedWorkspace: async () => {
+    const bytes = await loadAutosaveWorkspace();
+    if (!bytes || bytes.length === 0) return;
+    try {
+      const snapshot = decodeWorkspace(bytes);
+      if (snapshot.sequences.length === 0 && (snapshot.alignments?.length ?? 0) === 0 && (snapshot.trees?.length ?? 0) === 0) return;
+      applySnapshot(snapshot);
+    } catch {
+      // corrupted autosave is ignored
+    }
+  },
+
+  autosaveWorkspace: async () => {
+    const snapshot = buildSnapshot(get());
+    await autosaveWorkspace(encodeWorkspace(snapshot));
+  },
+
+  importFile: async (file) => {
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+    const baseName = file.name.replace(/\.[^.]+$/, "");
+    if (ext === "seqbench") {
+      try {
+        applySnapshot(decodeWorkspace(new Uint8Array(await file.arrayBuffer())));
+      } catch (e) {
+        set({ alertMessage: `Workspace decode error: ${(e as Error).message}` });
+      }
+      return;
+    }
+    if (ext === "dna" || ext === "prot" || ext === "rna") {
+      try {
+        const rec = parseSnapGene(new Uint8Array(await file.arrayBuffer()), baseName);
+        set((s) => ({ sequences: [...s.sequences, rec], selection: { kind: "sequence", id: rec.id } }));
+      } catch (e) {
+        set({ alertMessage: `SnapGene parse error: ${(e as Error).message}` });
+      }
+      return;
+    }
+    if (ext === "gff" || ext === "gff3") {
+      const text = await file.text();
+      const last = get().alignments.at(-1);
+      if (!last) {
+        set({ alertMessage: "Import sequences first, then import GFF3 for an alignment." });
+        return;
+      }
+      get().loadGff3ForAlignment(last.id, text, baseName);
+      return;
+    }
+    const text = await file.text();
+    get().importText(text, baseName);
   },
 
   transformTree: (treeId, fn) => {

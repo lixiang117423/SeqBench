@@ -10,10 +10,11 @@ import {
   searchIUPACMotif,
   translateSequence
 } from "@seqbench/bio-core";
-import { Download, PanelLeft, PanelRight, Repeat, Search } from "lucide-react";
+import { Download, FlaskConical, PanelLeft, PanelRight, Repeat, Scissors, Search, X } from "lucide-react";
 import { useAppStore } from "../store/useAppStore";
 import { t } from "../i18n/zhEn";
 import { saveTextDownload } from "../bridge/tauriBridge";
+import { MolecularToolsView } from "./MolecularToolsView";
 
 export const SequenceWorkspace: React.FC<{ sequence: SequenceRecord }> = ({ sequence }) => {
   const { language, showInspector, toggleInspector, showFileSidebar, toggleFileSidebar } = useAppStore();
@@ -21,6 +22,7 @@ export const SequenceWorkspace: React.FC<{ sequence: SequenceRecord }> = ({ sequ
   const [showRC, setShowRC] = useState(false);
   const [motif, setMotif] = useState("");
   const [frameMode, setFrameMode] = useState<0 | 1 | 3>(1);
+  const [toolView, setToolView] = useState<"properties" | "cloning" | null>(null);
 
   const activeSeq = useMemo(
     () => (showRC && isNucleic(sequence.type) ? reverseComplement(sequence.rawSequence) : sequence.rawSequence),
@@ -62,6 +64,22 @@ export const SequenceWorkspace: React.FC<{ sequence: SequenceRecord }> = ({ sequ
     }
     return out;
   }, [activeSeq, frameMode, sequence.type, table]);
+
+  if (toolView) {
+    return (
+      <div className="h-full flex flex-col">
+        <div className="px-4 py-2 border-b border-slate-200/80 dark:border-zinc-800 flex items-center gap-2">
+          <button onClick={() => setToolView(null)} className="px-2.5 py-1 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 flex items-center gap-1">
+            <X className="w-3.5 h-3.5" /> {t(language, "返回编辑器", "Back to Editor")}
+          </button>
+          <span className="font-semibold text-sm">{sequence.name}</span>
+        </div>
+        <div className="flex-1 min-h-0">
+          <MolecularToolsView sequence={sequence} initialTab={toolView === "properties" ? undefined : "restriction"} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="h-full flex flex-col">
@@ -137,6 +155,24 @@ export const SequenceWorkspace: React.FC<{ sequence: SequenceRecord }> = ({ sequ
           <Download className="w-3.5 h-3.5" />
           FASTA
         </button>
+
+        <button
+          onClick={() => setToolView("properties")}
+          className="px-2.5 py-1 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 flex items-center gap-1 hover:bg-slate-100 dark:hover:bg-zinc-800"
+        >
+          <FlaskConical className="w-3.5 h-3.5" />
+          {t(language, "理化性质", "Properties")}
+        </button>
+
+        {isNucleic(sequence.type) && (
+          <button
+            onClick={() => setToolView("cloning")}
+            className="px-2.5 py-1 text-xs rounded-lg border border-slate-200 dark:border-zinc-700 flex items-center gap-1 hover:bg-slate-100 dark:hover:bg-zinc-800"
+          >
+            <Scissors className="w-3.5 h-3.5" />
+            {t(language, "克隆工具", "Cloning")}
+          </button>
+        )}
 
         <button
           onClick={toggleFileSidebar}

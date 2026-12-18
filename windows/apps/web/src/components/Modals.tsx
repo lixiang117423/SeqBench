@@ -19,6 +19,7 @@ import {
 import { CheckCircle2, AlertTriangle, X } from "lucide-react";
 import { useAppStore } from "../store/useAppStore";
 import { distanceModelLabel, engineLabel, fastTreeModelLabel, t, treeMethodLabel } from "../i18n/zhEn";
+import { DesktopToolPaths } from "../bridge/tauriBridge";
 
 export const PasteFastaModal: React.FC = () => {
   const { language, showPasteModal, setShowPasteModal, importText } = useAppStore();
@@ -305,8 +306,22 @@ export const RunTreeModal: React.FC = () => {
 };
 
 export const SettingsModal: React.FC = () => {
-  const { language, setLanguage, cpuCount, showSettings, setShowSettings, toolPaths, toolStatuses, setToolPaths, autoDetectTools } = useAppStore();
-  const [draft, setDraft] = useState<ToolPaths>(toolPaths);
+  const {
+    language,
+    setLanguage,
+    cpuCount,
+    showSettings,
+    setShowSettings,
+    toolPaths,
+    toolStatuses,
+    setToolPaths,
+    autoDetectTools,
+    interProSettings,
+    setInterProSettings,
+    blastSettings,
+    setBlastSettings
+  } = useAppStore();
+  const [draft, setDraft] = useState<DesktopToolPaths>(toolPaths);
 
   useEffect(() => {
     if (showSettings) setDraft(toolPaths);
@@ -315,14 +330,16 @@ export const SettingsModal: React.FC = () => {
   if (!showSettings) return null;
   const half = defaultHalfThreads(cpuCount);
 
-  const rows: { title: string; key: keyof Omit<ToolPaths, "threadCount">; statusName: string }[] = [
+  const rows: { title: string; key: keyof Omit<DesktopToolPaths, "threadCount">; statusName: string }[] = [
     { title: "MAFFT", key: "mafftPath", statusName: "MAFFT" },
     { title: "MUSCLE 5", key: "musclePath", statusName: "MUSCLE" },
     { title: "Clustal Omega", key: "clustaloPath", statusName: "Clustal Omega" },
     { title: "Kalign 4", key: "kalignPath", statusName: "Kalign" },
     { title: "FastTree", key: "fastTreePath", statusName: "FastTree" },
     { title: "IQ-TREE (2 / 3)", key: "iqtreePath", statusName: "IQ-TREE" },
-    { title: "RAxML-NG", key: "raxmlNGPath", statusName: "RAxML-NG" }
+    { title: "RAxML-NG", key: "raxmlNGPath", statusName: "RAxML-NG" },
+    { title: "BLAST+ (bin dir)", key: "blastBinDir", statusName: "BLAST+" },
+    { title: "HMMER (bin dir)", key: "hmmerBinDir", statusName: "HMMER" }
   ];
 
   return (
@@ -390,6 +407,26 @@ export const SettingsModal: React.FC = () => {
                 </div>
               );
             })}
+          </div>
+
+          <div className="space-y-2.5 border-t border-slate-200 dark:border-zinc-800 pt-3">
+            <div className="font-semibold">{t(language, "在线服务（默认关闭，保护未发表序列）", "Online Services (Off by Default)")}</div>
+            <label className="flex items-center justify-between py-1.5 px-3 rounded-lg bg-slate-50 dark:bg-zinc-800/60">
+              <span>{t(language, "EBI InterProScan（提交蛋白序列）", "EBI InterProScan (submit protein)")}</span>
+              <input
+                type="checkbox"
+                checked={interProSettings.isEnabled}
+                onChange={(e) => setInterProSettings({ ...interProSettings, isEnabled: e.target.checked })}
+              />
+            </label>
+            <label className="flex items-center justify-between py-1.5 px-3 rounded-lg bg-slate-50 dark:bg-zinc-800/60">
+              <span>{t(language, "NCBI 在线 BLAST", "Online NCBI BLAST")}</span>
+              <input
+                type="checkbox"
+                checked={blastSettings.isOnlineEnabled}
+                onChange={(e) => setBlastSettings({ ...blastSettings, isOnlineEnabled: e.target.checked })}
+              />
+            </label>
           </div>
         </div>
 

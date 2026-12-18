@@ -89,3 +89,21 @@ export function colorSchemeLabel(scheme: AlignmentColorScheme, lang: AppLanguage
   };
   return t(lang, map[scheme][0], map[scheme][1]);
 }
+
+const WAVE2_LABELS: Record<string, [string, string]> = {
+  blast: ["BLAST", "BLAST"],
+  domains: ["结构域", "Domains"],
+  geneFamily: ["基因家族", "Gene Family"],
+  properties: ["理化性质", "Properties"],
+  cloning: ["克隆工具", "Cloning"],
+  methods: ["方法与溯源", "Methods & Provenance"],
+  saveWorkspace: ["保存工作区", "Save Workspace"],
+  openWorkspace: ["打开工作区", "Open Workspace"],
+  interPro: ["EBI InterProScan", "EBI InterProScan"],
+  ncbiBlast: ["NCBI 在线 BLAST", "Online NCBI BLAST"]
+};
+
+export function wave2Label(lang: AppLanguage, key: string): string {
+  const entry = WAVE2_LABELS[key];
+  return entry ? t(lang, entry[0], entry[1]) : key;
+}

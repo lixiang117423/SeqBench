@@ -3,6 +3,7 @@ import {
   AlignLeft,
   ClipboardPaste,
   Dna,
+  FileText,
   FolderOpen,
   GitBranch,
   Globe,
@@ -29,6 +30,10 @@ export const Sidebar: React.FC = () => {
     setSelection,
     importText,
     loadDemo,
+    saveWorkspace,
+    openWorkspace,
+    importFile,
+    setShowMethods,
     setShowPasteModal,
     setShowSettings,
     toggleFileSidebar
@@ -37,6 +42,11 @@ export const Sidebar: React.FC = () => {
   const handleFiles = async (files: FileList | null) => {
     if (!files) return;
     for (const file of Array.from(files)) {
+      const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+      if (["seqbench", "dna", "prot", "rna", "gff", "gff3"].includes(ext)) {
+        await importFile(file);
+        continue;
+      }
       const text = await file.text();
       importText(text, file.name.replace(/\.[^.]+$/, ""));
     }
@@ -54,7 +64,7 @@ export const Sidebar: React.FC = () => {
           </div>
           <div>
             <div className="text-sm font-bold tracking-tight">SeqBench</div>
-            <div className="text-[10px] text-slate-500 dark:text-zinc-400">Windows v0.5.7</div>
+            <div className="text-[10px] text-slate-500 dark:text-zinc-400">Windows v0.6.0</div>
           </div>
         </button>
 
@@ -103,7 +113,7 @@ export const Sidebar: React.FC = () => {
           ref={fileInputRef}
           type="file"
           multiple
-          accept=".fa,.fasta,.fna,.faa,.fas,.aln,.gb,.gbk,.nwk,.newick,.tree,.treefile,.txt"
+          accept=".fa,.fasta,.fna,.faa,.fas,.aln,.gb,.gbk,.nwk,.newick,.tree,.treefile,.txt,.seqbench,.dna,.prot,.rna,.gff,.gff3"
           className="hidden"
           onChange={(e) => {
             void handleFiles(e.target.files);
@@ -186,6 +196,29 @@ export const Sidebar: React.FC = () => {
       </div>
 
       <div className="p-2.5 border-t border-slate-200/70 dark:border-zinc-800 space-y-1.5">
+        <div className="grid grid-cols-3 gap-1.5">
+          <button
+            onClick={() => void saveWorkspace()}
+            className="flex items-center justify-center gap-1 px-1.5 py-1.5 text-[11px] font-medium rounded-lg bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700"
+          >
+            <FolderOpen className="w-3 h-3" />
+            {t(language, "保存", "Save")}
+          </button>
+          <button
+            onClick={() => void openWorkspace()}
+            className="flex items-center justify-center gap-1 px-1.5 py-1.5 text-[11px] font-medium rounded-lg bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700"
+          >
+            <Dna className="w-3 h-3" />
+            {t(language, "打开", "Open")}
+          </button>
+          <button
+            onClick={() => setShowMethods(true)}
+            className="flex items-center justify-center gap-1 px-1.5 py-1.5 text-[11px] font-medium rounded-lg bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-700"
+          >
+            <FileText className="w-3 h-3" />
+            {t(language, "方法", "Methods")}
+          </button>
+        </div>
         <div className="flex gap-1.5">
           <button
             onClick={() => loadDemo(false)}

@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { Loader2, PanelRightOpen, X } from "lucide-react";
 import { useAppStore } from "./store/useAppStore";
 import { t } from "./i18n/zhEn";
@@ -8,6 +8,7 @@ import { SequenceWorkspace } from "./components/SequenceWorkspace";
 import { AlignmentWorkspace } from "./components/AlignmentWorkspace";
 import { TreeWorkspace } from "./components/TreeWorkspace";
 import { PasteFastaModal, RunAlignmentModal, RunTreeModal, SettingsModal } from "./components/Modals";
+import { MethodsProvenanceModal } from "./components/MethodsProvenanceModal";
 
 export const App: React.FC = () => {
   const {
@@ -22,12 +23,40 @@ export const App: React.FC = () => {
     isRunningJob,
     jobTitle,
     alertMessage,
-    dismissAlert
+    dismissAlert,
+    saveWorkspace,
+    openWorkspace,
+    autosaveWorkspace,
+    loadAutoSavedWorkspace
   } = useAppStore();
+  const [restored, setRestored] = useState(false);
 
   useEffect(() => {
     void initHost();
-  }, [initHost]);
+    void loadAutoSavedWorkspace().finally(() => setRestored(true));
+  }, [initHost, loadAutoSavedWorkspace]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === "s") {
+        e.preventDefault();
+        void saveWorkspace();
+      } else if (key === "o") {
+        e.preventDefault();
+        void openWorkspace();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [saveWorkspace, openWorkspace]);
+
+  useEffect(() => {
+    if (!restored) return;
+    const timer = setTimeout(() => void autosaveWorkspace(), 1500);
+    return () => clearTimeout(timer);
+  }, [restored, sequences, alignments, trees, autosaveWorkspace]);
 
   const activeSequence = selection.kind === "sequence" ? sequences.find((s) => s.id === selection.id) : undefined;
   const activeAlignment = selection.kind === "alignment" ? alignments.find((a) => a.id === selection.id) : undefined;
@@ -77,6 +106,7 @@ export const App: React.FC = () => {
       <RunAlignmentModal />
       <RunTreeModal />
       <SettingsModal />
+      <MethodsProvenanceModal />
     </div>
   );
 };

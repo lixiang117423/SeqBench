@@ -16,6 +16,10 @@ let package = Package(
         .executable(
             name: "SeqBench",
             targets: ["SeqBench"]
+        ),
+        .executable(
+            name: "SeqBenchBench",
+            targets: ["SeqBenchBench"]
         )
     ],
     targets: [
@@ -27,6 +31,11 @@ let package = Package(
             name: "SeqBench",
             dependencies: ["SeqBenchCore"],
             path: "Sources/SeqBench"
+        ),
+        .executableTarget(
+            name: "SeqBenchBench",
+            dependencies: ["SeqBenchCore"],
+            path: "Sources/SeqBenchBench"
         ),
         .testTarget(
             name: "SeqBenchCoreTests",

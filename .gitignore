@@ -15,3 +15,4 @@ windows/apps/desktop/src-tauri/gen/
 windows/apps/desktop/src-tauri/resources/engines/bin/
 *.dmg
 *.app/
+release_artifacts/

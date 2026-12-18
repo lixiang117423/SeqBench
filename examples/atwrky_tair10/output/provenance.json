@@ -1,0 +1,118 @@
+{
+  "alignmentCount" : 1,
+  "app" : "SeqBench",
+  "appVersion" : "0.6.0",
+  "citationKeys" : [
+    "hmmer",
+    "mafft",
+    "fasttree",
+    "protparam_guruprasad"
+  ],
+  "events" : [
+    {
+      "category" : "import",
+      "citationKeys" : [
+
+      ],
+      "id" : "C12EA4DB-0B4A-42AD-A5BA-20B09F4C11A5",
+      "inputSummary" : "AtWRKY_TAIR10_proteins.faa",
+      "isBundled" : true,
+      "outputSummary" : "68 canonical protein sequences",
+      "parameters" : {
+        "source" : "AtWRKY_TAIR10_proteins.faa"
+      },
+      "timestamp" : "2026-12-18T11:23:28Z",
+      "toolName" : "SeqBench FASTA Parser",
+      "toolVersion" : "0.6.0"
+    },
+    {
+      "category" : "gff3",
+      "citationKeys" : [
+
+      ],
+      "id" : "BC4D7F0A-18F5-4B79-8C9B-C083A0E7B71A",
+      "inputSummary" : "AtWRKY_TAIR10_genes.gff3",
+      "isBundled" : true,
+      "outputSummary" : "68 gene models (119 transcripts)",
+      "parameters" : {
+        "source" : "AtWRKY_TAIR10_genes.gff3"
+      },
+      "timestamp" : "2026-12-18T11:23:28Z",
+      "toolName" : "SeqBench GFF3 Parser",
+      "toolVersion" : "0.6.0"
+    },
+    {
+      "category" : "hmmer",
+      "citationKeys" : [
+        "hmmer"
+      ],
+      "id" : "2CAF357F-B2DF-426C-9BC9-E301DE9D6D61",
+      "inputSummary" : "68 protein sequences",
+      "isBundled" : true,
+      "outputSummary" : "80 WRKY domain hits across 68 proteins",
+      "parameters" : {
+        "profiles" : "PF03106_WRKY.hmm",
+        "threads" : "5",
+        "threshold" : "E-value ≤ 1.00e-05"
+      },
+      "timestamp" : "2026-12-18T11:23:28Z",
+      "toolName" : "HMMER (hmmsearch)",
+      "toolVersion" : "HMMER 3.4 (Aug 2023); http:\/\/hmmer.org\/"
+    },
+    {
+      "category" : "alignment",
+      "citationKeys" : [
+        "mafft"
+      ],
+      "id" : "D005BC21-B5C2-43B6-99B5-5AE35F14BDBF",
+      "inputSummary" : "68 protein sequences",
+      "isBundled" : true,
+      "outputSummary" : "2264 aligned columns",
+      "parameters" : {
+        "columns" : "2264",
+        "threads" : "5"
+      },
+      "timestamp" : "2026-12-18T11:23:48Z",
+      "toolName" : "MAFFT (L-INS-i)",
+      "toolVersion" : "v7.526 (2024\/Apr\/26)"
+    },
+    {
+      "category" : "phylogeny",
+      "citationKeys" : [
+        "fasttree"
+      ],
+      "id" : "B05D2752-68E4-49E4-A638-737AAB529506",
+      "inputSummary" : "68 aligned taxa",
+      "isBundled" : true,
+      "outputSummary" : "ML phylogenetic tree (68 leaves)",
+      "parameters" : {
+        "model" : "JTT+CAT",
+        "rooting" : "Midpoint + Ladderized",
+        "threads" : "5"
+      },
+      "timestamp" : "2026-12-18T11:23:55Z",
+      "toolName" : "FastTree (Approx. ML)",
+      "toolVersion" : "FastTree 2.1.11 Double precision (No SSE3), OpenMP (10 threads):"
+    },
+    {
+      "category" : "protparam",
+      "citationKeys" : [
+        "protparam_guruprasad"
+      ],
+      "id" : "743C5991-8827-49FA-A81A-4ABC4C80A44C",
+      "inputSummary" : "68 proteins",
+      "isBundled" : true,
+      "outputSummary" : "Table_S1_AtWRKY_ProtParam.tsv (68 rows)",
+      "parameters" : {
+        "formula" : "Bjellqvist pI + Guruprasad 1990 DIWV + Ikai Aliphatic + Kyte-Doolittle GRAVY"
+      },
+      "timestamp" : "2026-12-18T11:23:55Z",
+      "toolName" : "SeqBench ProtParam Engine",
+      "toolVersion" : "0.6.0"
+    }
+  ],
+  "generatedAt" : "2026-12-18T11:23:56Z",
+  "sequenceCount" : 68,
+  "treeCount" : 1,
+  "workspaceName" : "AtWRKY_TAIR10_case_study"
+}

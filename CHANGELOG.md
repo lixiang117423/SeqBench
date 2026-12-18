@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.6.0 (2026-12-18 19:21)
+- **Local HMMER 3.4 + GFF3 Gene Structure + Combined 3-Panel Publication Vector Figure (macOS & Windows)**:
+  - Bundled native `arm64` **HMMER 3.4** (`hmmsearch`, `hmmscan`, `hmmpress`, BSD-3-Clause, zero Homebrew dylibs) into `SeqBench.app` (10/10 self-contained binaries) alongside 2 verified public Pfam example profiles (`PF03106_WRKY.hmm`, `PF00931_NB-ARC.hmm`), plus support for arbitrary custom `.hmm` / `Pfam-A.hmm` libraries (auto-pressed safely into `~/tmp/seqbench/hmmer_pressed/`).
+  - Added standard 9-column **GFF3** parser (`GFF3Parser.swift` / `gff3.ts`) supporting `.gff`/`.gff3`/`.gff3.gz`, explicit 1-based inclusive to 5'→3' strand-normalized relative coordinates, longest-CDS canonical isoform selection, and smart protein/gene ID matching.
+  - Added **Combined 3-Panel Publication Vector Figure Studio** (`GeneFamilyFigureEngine` + `GeneFamilyFigureRenderer` + `GeneFamilyFigureView`) aligning **Panel A (Phylogenetic Tree)**, **Panel B (HMMER/InterPro Conserved Domains)**, and **Panel C (Exon–Intron/UTR Gene Structure)** row-by-row with dotted tip guides, Okabe-Ito/NPG/Cell palettes, rulers, legends, and true vector **PDF / SVG / 600 DPI PNG** export.
+- **One-Click Methods & Reproducibility Provenance Export (macOS & Windows)**:
+  - Added `ProvenanceEvent` tracking persisted in `.seqbench` v2 archives (backward-compatible with v0.5.8) and `MethodsProvenanceGenerator` outputting publication-ready **Methods paragraphs (EN & ZH)**, chronological **Markdown provenance tables**, verified **BibTeX** references, and machine-readable **JSON manifests**.
+- **Full Windows Cross-Platform Parity (`windows/`) & License Audit (`THIRD_PARTY_LICENSES.md`)**:
+  - Ported all 12 core engines (`snapgene`, `proteinProperties`, `nucleicProperties`, `restriction` 186 NEB enzymes, `primerDesign`, `blast`, `interpro`, `hmmer`, `gff3`, `geneFamilyFigure`, `workspace`, `provenance`) to `@seqbench/bio-core` with 1:1 macOS ↔ Windows `.seqbench` binary compatibility (`SQBW01\n` + raw DEFLATE via `fflate`, cross-verified against macOS-generated archives).
+  - Added 8 Tauri v2 Rust commands (`run_local_blast`, `run_local_hmmer`, allowlisted NCBI/EBI `http_proxy_request`, `.seqbench` save/open/autosave) and matching React UI tabs/modals (`BlastView`, `DomainsView`, `GeneFamilyFigureView`, `MolecularToolsView`, `MethodsProvenanceModal`).
+  - Added comprehensive `THIRD_PARTY_LICENSES.md` (embedded in both macOS `.app` and Windows installer resources) auditing all bundled binaries, shared libraries, and process-isolation compliance.
+- **Reproducible Benchmarks (Figure 3 & Table 1), Public *AtWRKY* Case Study (Figure 1 & 2) & Zenodo Staging Bundle**:
+  - Added headless `SeqBenchBench` CLI and `benchmarks/run_benchmarks.py` + `plot_figure3.py` comparing **SeqBench 0.6.0** against **AliView 1.33**, **Jalview 2.11.5**, **Unipro UGENE 53.1**, and **Biopython** across 4 dataset scales (100×1k to 30,000×2k = 58.6 MB; Apple M4: **2.0–473.2 ms** load, **29.5–155.1 MB** peak RSS, **2.57–4.52 ms** Retina 2x frame time).
+  - Executed a 100% public *Arabidopsis thaliana* TAIR10 WRKY end-to-end case study (68 canonical proteins, 80 HMMER hits, 68/68 GFF3 structures, MAFFT L-INS-i, FastTree ML, ProtParam Table S1, Figures 1–2, Methods/BibTeX, and cross-platform `.seqbench` project) and staged a dual-hashed Zenodo release bundle (`scripts/stage_zenodo_bundle.py`, `scripts/upload_zenodo.py`).
+  - Verified **57/57** `swift test`, **26/26** Windows `vitest`, `tsc --noEmit`, `vite build`, and `cargo check` (0 errors).
+
 ## v0.5.8 (2026-12-18 17:11)
 - **Workspace Persistence & Portable `.seqbench` Project Files (macOS)**:
   - Added `WorkspaceSnapshot` & zlib-compressed `WorkspaceArchiveCodec` (`Sources/SeqBenchCore/IO/WorkspaceSnapshot.swift`) with magic header (`SQBW01\n`) and plain-JSON fallback.

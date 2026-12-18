@@ -318,12 +318,12 @@ enum GeneFamilyFigureRenderer {
         ) else { return nil }
 
         rep.size = size
-        guard let nsCtx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = nsCtx
-        let ctx = nsCtx.cgContext
+        guard let baseCtx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        let ctx = baseCtx.cgContext
         ctx.translateBy(x: 0, y: size.height)
         ctx.scaleBy(x: 1, y: -1)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
         draw(layout: layout, in: ctx)
         NSGraphicsContext.restoreGraphicsState()
         return rep.representation(using: .png, properties: [:])

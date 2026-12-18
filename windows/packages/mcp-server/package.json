@@ -12,6 +12,6 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "../../node_modules/.bin/esbuild src/cli.ts --bundle --platform=node --format=esm --outfile=dist/cli.mjs"
+    "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --outfile=dist/cli.mjs"
   }
 }

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag (e.g. v0.5.8)"
+        description: "Release tag (e.g. v0.6.0)"
         required: false
-        default: "v0.5.8"
+        default: "v0.6.0"
       publish_release:
         description: "Publish installers to GitHub Releases"
         type: boolean
@@ -79,10 +79,10 @@ jobs:
       - name: Resolve version
         shell: bash
         run: |
-          RAW_TAG="${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag || 'v0.5.7' }}"
+          RAW_TAG="${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag || 'v0.6.0' }}"
           APP_VERSION="${RAW_TAG#v}"
           if [ -z "${APP_VERSION}" ]; then
-            APP_VERSION="0.5.7"
+            APP_VERSION="0.6.0"
           fi
           echo "APP_VERSION=${APP_VERSION}" >> "${GITHUB_ENV}"
           echo "Resolved macOS version: ${APP_VERSION}"
@@ -92,7 +92,7 @@ jobs:
         run: |
           brew tap brewsci/bio
           brew trust brewsci/bio 2>/dev/null || true
-          brew install libomp argtable mafft iqtree3 brewsci/bio/muscle brewsci/bio/fasttree brewsci/bio/clustal-omega
+          brew install libomp argtable mafft iqtree3 hmmer brewsci/bio/muscle brewsci/bio/fasttree brewsci/bio/clustal-omega
 
       - name: Run Swift unit & integration tests
         shell: bash
@@ -102,7 +102,7 @@ jobs:
         shell: bash
         run: VERSION="${APP_VERSION}" bash scripts/build_dmg.sh
 
-      - name: Smoke-test all 7 bundled engines under stripped environment
+      - name: Smoke-test all 10 bundled engines under stripped environment
         shell: bash
         run: |
           set -euo pipefail
@@ -114,6 +114,9 @@ jobs:
           env -i PATH=/usr/bin:/bin "${BIN}/kalign" --version 2>&1 | head -n 2
           env -i PATH=/usr/bin:/bin "${BIN}/iqtree3" --version 2>&1 | head -n 2
           env -i PATH=/usr/bin:/bin "${BIN}/raxml-ng" --version 2>&1 | head -n 2
+          env -i PATH=/usr/bin:/bin "${BIN}/hmmsearch" -h 2>&1 | grep HMMER | head -n 1
+          env -i PATH=/usr/bin:/bin "${BIN}/hmmscan" -h 2>&1 | grep HMMER | head -n 1
+          env -i PATH=/usr/bin:/bin "${BIN}/hmmpress" -h 2>&1 | grep HMMER | head -n 1
           FT_OUT="$(env -i PATH=/usr/bin:/bin "${BIN}/FastTree" -help 2>&1 || true)"
           echo "${FT_OUT}" | head -n 2
           echo "${FT_OUT}" | grep -qi "FastTree"

@@ -4,6 +4,14 @@ import SeqBenchCore
 /// 右侧项目导航栏（多序列比对/编辑器、单条序列、系统发育树）
 struct SidebarView: View {
     @ObservedObject var viewModel: AppViewModel
+    @State private var sequenceDisplayLimit: Int = 200
+    @State private var sequenceFilter: String = ""
+
+    private var filteredSequences: [SequenceRecord] {
+        let q = sequenceFilter.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty { return viewModel.sequences }
+        return viewModel.sequences.filter { $0.name.localizedCaseInsensitiveContains(q) }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,10 +39,16 @@ struct SidebarView: View {
                                 .font(.system(size: 13.5, weight: .medium))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
-                            Text(viewModel.t(
-                                "\(aln.sequences.count) 条 · \(aln.alignmentLength) 列 · \(aln.isUnaligned ? "未比对" : "已比对")",
-                                "\(aln.sequences.count) seqs · \(aln.alignmentLength) cols · \(aln.isUnaligned ? "Unaligned" : "Aligned")"
-                            ))
+                            Text(aln.sequences.count == 1
+                                ? viewModel.t(
+                                    "1 条 · \(aln.alignmentLength) \(aln.sequenceType.unitLabel)",
+                                    "1 seq · \(aln.alignmentLength) \(aln.sequenceType.unitLabel)"
+                                )
+                                : viewModel.t(
+                                    "\(aln.sequences.count) 条 · \(aln.alignmentLength) 列 · \(aln.isUnaligned ? "未比对" : "已比对")",
+                                    "\(aln.sequences.count) seqs · \(aln.alignmentLength) cols · \(aln.isUnaligned ? "Unaligned" : "Aligned")"
+                                )
+                            )
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                         }
@@ -72,7 +86,32 @@ struct SidebarView: View {
             }
 
             Section {
-                ForEach(viewModel.sequences) { seq in
+                if viewModel.sequences.count > 200 {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                        TextField(
+                            viewModel.t("筛选序列名...", "Filter sequences..."),
+                            text: $sequenceFilter
+                        )
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12.5))
+                        if !sequenceFilter.isEmpty {
+                            Button {
+                                sequenceFilter = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 3)
+                }
+
+                let displayedSeqs = filteredSequences
+                ForEach(displayedSeqs.prefix(sequenceDisplayLimit)) { seq in
                     HStack(spacing: 8) {
                         Image(systemName: seq.type.isNucleic ? "waveform.path" : "atom")
                             .foregroundStyle(seq.type.isNucleic ? Color.accentColor : Color.orange)
@@ -109,6 +148,19 @@ struct SidebarView: View {
                             viewModel.removeSequence(id: seq.id)
                         }
                     }
+                }
+
+                if displayedSeqs.count > sequenceDisplayLimit {
+                    let remaining = displayedSeqs.count - sequenceDisplayLimit
+                    HStack(spacing: 8) {
+                        Button(viewModel.t("显示更多 (+200，余 \(remaining) 条)", "Show More (+200, \(remaining) left)")) {
+                            sequenceDisplayLimit += 200
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.accentColor)
+                    }
+                    .padding(.vertical, 2)
                 }
             } header: {
                 Text(viewModel.t("单条序列 (\(viewModel.sequences.count))", "Sequences (\(viewModel.sequences.count))"))

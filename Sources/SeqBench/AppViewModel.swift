@@ -51,6 +51,13 @@ public final class AppViewModel: ObservableObject {
     @Published public var isRunningJob: Bool = false
     @Published public var jobTitle: String = ""
     @Published public var jobLogLines: [String] = []
+    @Published public var isLoadingFiles: Bool = false
+    @Published public var loadingStatusText: String = ""
+    @Published public var findTriggerCount: Int = 0
+    @Published public var selectedAlignmentRows: Set<Int> = []
+    @Published public var selectedAlignmentColRange: ClosedRange<Int>? = nil
+    @Published public var activeSearchRow: Int? = nil
+    @Published public var toastMessage: String? = nil
 
     @Published public var alertMessage: String?
     @Published public var showAlert: Bool = false
@@ -58,8 +65,22 @@ public final class AppViewModel: ObservableObject {
     private var activeAlignmentRunner: AlignmentRunner?
     private var activeTreeRunner: TreeRunner?
     private var activeTask: Task<Void, Never>?
+    private var orfTask: Task<Void, Never>?
+    private var toastTask: Task<Void, Never>?
     /// 已打开文件的规范路径 → 对应侧边栏对象（防止同一文件被重复导入展示多次）
     private var openedFileSelections: [String: SidebarSelection] = [:]
+    /// 正在后台加载中的文件路径（防止快速双击重复加载）
+    private var inFlightFileKeys: Set<String> = []
+    /// O(1) 单条序列索引表
+    private var sequenceByID: [UUID: SequenceRecord] = [:]
+
+    private struct DisplayAlignmentCacheKey: Hashable {
+        let id: UUID
+        let revision: UUID
+        let mode: AlignmentDisplayMode
+        let code: GeneticCodeTable
+    }
+    private var displayAlignmentCache: [DisplayAlignmentCacheKey: AlignmentResult] = [:]
 
     public init() {
         let paths = ToolPaths.loadSavedOrDetect()
@@ -72,20 +93,257 @@ public final class AppViewModel: ObservableObject {
     }
 
     public func recomputeSequenceORFs(for record: SequenceRecord) {
+        orfTask?.cancel()
         guard record.type.isNucleic else {
             sequenceORFs = []
             return
         }
-        sequenceORFs = TranslationEngine.findORFs(
-            record.rawSequence,
-            minAminoAcids: sequenceMinORFLength,
-            bothStrands: true,
-            table: sequenceConfig.geneticCode
-        )
+        let seq = record.rawSequence
+        let minAA = sequenceMinORFLength
+        let code = sequenceConfig.geneticCode
+        let targetID = record.id
+        orfTask = Task.detached(priority: .userInitiated) {
+            let found = TranslationEngine.findORFs(
+                seq,
+                minAminoAcids: minAA,
+                bothStrands: true,
+                table: code
+            )
+            if Task.isCancelled { return }
+            await MainActor.run {
+                if case .sequence(let currentID) = self.selection, currentID == targetID {
+                    self.sequenceORFs = found
+                }
+            }
+        }
+    }
+
+    /// 带缓存的显示用比对视图（避免在 SwiftUI body 中反复翻译与重算统计）
+    public func cachedDisplayAlignment(for alignment: AlignmentResult) -> AlignmentResult {
+        guard alignment.sequenceType.isNucleic else { return alignment }
+        switch alignmentDisplayMode {
+        case .original:
+            return alignment
+        case .proteinFrame(let frame):
+            let key = DisplayAlignmentCacheKey(
+                id: alignment.id,
+                revision: alignment.revision,
+                mode: alignmentDisplayMode,
+                code: alignmentGeneticCode
+            )
+            if let hit = displayAlignmentCache[key] {
+                return hit
+            }
+            if displayAlignmentCache.count >= 8 {
+                displayAlignmentCache.removeAll(keepingCapacity: true)
+            }
+            let translated = alignment.translatedToProtein(frame: frame, table: alignmentGeneticCode)
+            displayAlignmentCache[key] = translated
+            return translated
+        }
+    }
+
+    private func registerSequences(_ recs: [SequenceRecord]) {
+        sequences.append(contentsOf: recs)
+        for rec in recs {
+            sequenceByID[rec.id] = rec
+        }
     }
 
     public func toggleLanguage() {
         language = (language == .zhHans) ? .en : .zhHans
+    }
+
+    /// 触发当前工作区的检索条呼出并聚焦（支持 ⌘F 与 Ctrl+F）
+    public func triggerFindInWorkspace() {
+        if case .alignment = selection {
+            activeAlignmentTab = .editor
+        }
+        findTriggerCount &+= 1
+    }
+
+    /// 轻量化底部悬浮提示（2 秒自动消隐）
+    public func showToast(_ message: String) {
+        toastTask?.cancel()
+        toastMessage = message
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                self?.toastMessage = nil
+            }
+        }
+    }
+
+    /// 获取当前正在查看的多序列工作区（含翻译模式缓存）
+    private func currentDisplayedAlignment() -> AlignmentResult? {
+        guard case .alignment(let alnID) = selection,
+              let aln = alignment(for: alnID) else { return nil }
+        return cachedDisplayAlignment(for: aln)
+    }
+
+    /// 复制多序列工作区中选中的行或碱基区段（支持 FASTA / 纯序列 / 去缺口）
+    @discardableResult
+    public func copyAlignmentSelection(asFASTA: Bool, ungapped: Bool) -> Bool {
+        guard let aln = currentDisplayedAlignment() else { return false }
+        let targetRows: [Int]
+        if !selectedAlignmentRows.isEmpty {
+            targetRows = selectedAlignmentRows.sorted().filter { $0 >= 0 && $0 < aln.sequences.count }
+        } else if let searchRow = activeSearchRow, searchRow >= 0, searchRow < aln.sequences.count {
+            targetRows = [searchRow]
+        } else {
+            return false
+        }
+        guard !targetRows.isEmpty else { return false }
+
+        if let colRange = selectedAlignmentColRange {
+            let s1 = colRange.lowerBound + 1
+            let e1 = colRange.upperBound + 1
+            if asFASTA {
+                var subRecords: [SequenceRecord] = []
+                subRecords.reserveCapacity(targetRows.count)
+                for row in targetRows {
+                    let rec = aln.sequences[row]
+                    var sub = rec.subsequence(start: s1, end: e1)
+                    if ungapped {
+                        sub = sub.filter { $0 != "-" }
+                    }
+                    subRecords.append(SequenceRecord(
+                        name: "\(rec.name)_\(s1)-\(e1)",
+                        rawSequence: sub,
+                        type: rec.type
+                    ))
+                }
+                copyToPasteboard(FastaParser.format(subRecords))
+                let unit = aln.sequenceType.unitLabel
+                if targetRows.count == 1 {
+                    let name = aln.sequences[targetRows[0]].name
+                    showToast(t("已复制区段 FASTA：\(name) (\(s1)–\(e1) \(unit))", "Copied region FASTA: \(name) (\(s1)–\(e1) \(unit))"))
+                } else {
+                    showToast(t("已复制 \(targetRows.count) 条序列的 \(s1)–\(e1) 区段（FASTA）", "Copied \(s1)–\(e1) region from \(targetRows.count) seqs (FASTA)"))
+                }
+            } else {
+                var lines: [String] = []
+                lines.reserveCapacity(targetRows.count)
+                for row in targetRows {
+                    let rec = aln.sequences[row]
+                    var sub = rec.subsequence(start: s1, end: e1)
+                    if ungapped {
+                        sub = sub.filter { $0 != "-" }
+                    }
+                    lines.append(sub)
+                }
+                let text = lines.joined(separator: "\n")
+                copyToPasteboard(text)
+                let unit = aln.sequenceType.unitLabel
+                if targetRows.count == 1 {
+                    showToast(t("已复制选中序列：\(s1)–\(e1)（\(lines[0].count) \(unit)）", "Copied selection: \(s1)–\(e1) (\(lines[0].count) \(unit))"))
+                } else {
+                    showToast(t("已复制 \(targetRows.count) 条序列的 \(s1)–\(e1) 纯序列", "Copied \(s1)–\(e1) plain seqs (\(targetRows.count) rows)"))
+                }
+            }
+            return true
+        }
+
+        // 整行复制
+        let stripGaps = ungapped || aln.isUnaligned
+        if asFASTA {
+            let exportRecs: [SequenceRecord] = targetRows.map { row in
+                let rec = aln.sequences[row]
+                if stripGaps && rec.hasGaps {
+                    let clean = rec.ungappedSequence
+                    return SequenceRecord(
+                        id: rec.id,
+                        name: rec.name,
+                        description: rec.description,
+                        precleanedSequence: clean,
+                        ungappedLength: clean.utf8.count,
+                        hasGaps: false,
+                        type: rec.type
+                    )
+                }
+                return rec
+            }
+            copyToPasteboard(FastaParser.format(exportRecs))
+            if targetRows.count == 1 {
+                let rec = exportRecs[0]
+                showToast(t("已复制 FASTA：\(rec.name)（\(rec.ungappedLength) \(rec.type.unitLabel)）", "Copied FASTA: \(rec.name) (\(rec.ungappedLength) \(rec.type.unitLabel))"))
+            } else {
+                showToast(t("已复制 \(targetRows.count) 条序列（FASTA）", "Copied \(targetRows.count) sequences (FASTA)"))
+            }
+        } else {
+            let lines: [String] = targetRows.map { row in
+                let rec = aln.sequences[row]
+                return stripGaps ? rec.ungappedSequence : rec.rawSequence
+            }
+            copyToPasteboard(lines.joined(separator: "\n"))
+            if targetRows.count == 1 {
+                let rec = aln.sequences[targetRows[0]]
+                showToast(t("已复制纯序列：\(rec.name)（\(lines[0].count) \(rec.type.unitLabel)）", "Copied sequence: \(rec.name) (\(lines[0].count) \(rec.type.unitLabel))"))
+            } else {
+                showToast(t("已复制 \(targetRows.count) 条纯序列", "Copied \(targetRows.count) plain sequences"))
+            }
+        }
+        return true
+    }
+
+    public func copyAlignmentSequenceName(row: Int) {
+        guard let aln = currentDisplayedAlignment(), row >= 0, row < aln.sequences.count else { return }
+        let name = aln.sequences[row].name
+        copyToPasteboard(name)
+        showToast(t("已复制名称：\(name)", "Copied name: \(name)"))
+    }
+
+    public func openAlignmentRowInSequenceViewer(row: Int) {
+        guard let aln = currentDisplayedAlignment(), row >= 0, row < aln.sequences.count else { return }
+        let rec = aln.sequences[row]
+        if sequence(for: rec.id) == nil {
+            registerSequences([rec])
+        }
+        selection = .sequence(rec.id)
+    }
+
+    /// 全局 ⌘C / Ctrl+C 统一分发
+    @discardableResult
+    public func copyCurrentContext() -> Bool {
+        switch selection {
+        case .alignment:
+            guard activeAlignmentTab == .editor else { return false }
+            let hasColSelection = (selectedAlignmentColRange != nil)
+            return copyAlignmentSelection(asFASTA: !hasColSelection, ungapped: false)
+
+        case .sequence(let id):
+            guard let rec = sequence(for: id) else { return false }
+            if let range = sequenceSelectionRange {
+                let sub = rec.subsequence(start: range.lowerBound, end: range.upperBound)
+                copyToPasteboard(sub)
+                showToast(t("已复制选中序列：\(range.lowerBound)–\(range.upperBound)（\(sub.count) \(rec.type.unitLabel)）", "Copied selection: \(range.lowerBound)–\(range.upperBound) (\(sub.count) \(rec.type.unitLabel))"))
+            } else {
+                copyToPasteboard(FastaParser.format([rec]))
+                showToast(t("已复制 FASTA：\(rec.name)（\(rec.ungappedLength) \(rec.type.unitLabel)）", "Copied FASTA: \(rec.name) (\(rec.ungappedLength) \(rec.type.unitLabel))"))
+            }
+            return true
+
+        default:
+            return false
+        }
+    }
+
+    /// 全局 ⌘V / Ctrl+V 与右键粘贴统一分发
+    @discardableResult
+    public func pasteFromClipboard() -> Bool {
+        let raw = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !raw.isEmpty else {
+            showToast(t("剪贴板为空", "Clipboard is empty"))
+            return false
+        }
+        if case .alignment(let alnID) = selection, activeAlignmentTab == .editor {
+            appendTargetAlignmentID = alnID
+        } else {
+            appendTargetAlignmentID = nil
+        }
+        importPastedText(raw)
+        return true
     }
 
     // MARK: - 外部工具探测
@@ -127,7 +385,7 @@ public final class AppViewModel: ObservableObject {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
         panel.title = t("打开序列或进化树文件", "Open Sequence or Tree Files")
-        panel.message = t("支持 FASTA (.fa, .fasta, .fna, .faa)、GenBank (.gb, .gbk) 或 Newick (.nwk) 文件。", "Select FASTA (.fa, .fasta, .fna, .faa), GenBank (.gb, .gbk), or Newick (.nwk) files.")
+        panel.message = t("支持 FASTA (.fa, .fasta, .fna, .faa)、GenBank (.gb, .gbk)、SnapGene (.dna) 或 Newick (.nwk) 文件。", "Select FASTA (.fa, .fasta, .fna, .faa), GenBank (.gb, .gbk), SnapGene (.dna), or Newick (.nwk) files.")
         if panel.runModal() == .OK {
             importFiles(panel.urls)
         }
@@ -140,17 +398,33 @@ public final class AppViewModel: ObservableObject {
         panel.allowsMultipleSelection = true
         panel.title = t("向当前工作区追加序列", "Add Sequences to Workspace")
         if panel.runModal() == .OK {
-            var added: [SequenceRecord] = []
-            for url in panel.urls {
-                do {
-                    let recs = try SequenceFileLoader.load(from: url)
-                    added.append(contentsOf: recs)
-                } catch {
-                    presentError("Failed to import \(url.lastPathComponent): \(error.localizedDescription)")
+            let urls = panel.urls
+            guard !urls.isEmpty else { return }
+            isLoadingFiles = true
+            loadingStatusText = t("正在读取追加序列...", "Loading sequences...")
+            Task.detached(priority: .userInitiated) {
+                var added: [SequenceRecord] = []
+                var errors: [String] = []
+                for url in urls {
+                    do {
+                        let recs = try SequenceFileLoader.load(from: url)
+                        added.append(contentsOf: recs)
+                    } catch {
+                        errors.append("Failed to import \(url.lastPathComponent): \(error.localizedDescription)")
+                    }
                 }
-            }
-            if !added.isEmpty {
-                appendSequences(to: alignmentID, records: added)
+                let finalAdded = added
+                let finalFirstErr = errors.first
+                await MainActor.run {
+                    self.isLoadingFiles = false
+                    self.loadingStatusText = ""
+                    if !finalAdded.isEmpty {
+                        self.appendSequences(to: alignmentID, records: finalAdded)
+                    }
+                    if let firstErr = finalFirstErr {
+                        self.presentError(firstErr)
+                    }
+                }
             }
         }
     }
@@ -178,7 +452,7 @@ public final class AppViewModel: ObservableObject {
     }
 
     public func importFiles(_ urls: [URL]) {
-        // 先按规范路径去重，并分离“已打开”与“新打开”文件
+        // 先按规范路径去重，并分离“已打开”、“加载中”与“新打开”文件
         var seenKeys: Set<String> = []
         var alreadyOpenSelections: [SidebarSelection] = []
         var newURLs: [(key: String, url: URL)] = []
@@ -186,6 +460,7 @@ public final class AppViewModel: ObservableObject {
         for url in urls {
             let key = canonicalFileKey(url)
             guard seenKeys.insert(key).inserted else { continue }
+            if inFlightFileKeys.contains(key) { continue }
             if let existing = openedFileSelections[key], selectionExists(existing) {
                 alreadyOpenSelections.append(existing)
             } else {
@@ -204,71 +479,105 @@ public final class AppViewModel: ObservableObject {
             return
         }
 
-        var importedSeqs: [SequenceRecord] = []
-        var importedSeqFileKeys: [String] = []
-        var importedTrees: [(key: String, tree: TreeResult)] = []
-        var workspaceName = "MultiSeq_\(alignments.count + 1)"
-
         for item in newURLs {
-            let url = item.url
-            let ext = url.pathExtension.lowercased()
-            if ext == "nwk" || ext == "newick" || ext == "tree" || ext == "treefile" {
-                do {
-                    let text = try String(contentsOf: url, encoding: .utf8)
-                    let root = try NewickParser.parse(text)
-                    let tree = TreeResult(
-                        name: url.deletingPathExtension().lastPathComponent,
-                        method: .fastTree,
-                        root: root,
-                        originalRoot: root,
-                        newick: text
-                    )
-                    importedTrees.append((key: item.key, tree: tree))
-                } catch {
-                    presentError("Failed to parse Newick file \(url.lastPathComponent): \(error.localizedDescription)")
-                }
-            } else {
-                do {
-                    let recs = try SequenceFileLoader.load(from: url)
-                    if !recs.isEmpty {
-                        if importedSeqs.isEmpty {
-                            workspaceName = url.deletingPathExtension().lastPathComponent
-                        }
-                        importedSeqs.append(contentsOf: recs)
-                        importedSeqFileKeys.append(item.key)
-                    }
-                } catch {
-                    presentError("Failed to import \(url.lastPathComponent): \(error.localizedDescription)")
-                }
-            }
+            inFlightFileKeys.insert(item.key)
         }
+        let defaultWorkspaceName = "MultiSeq_\(alignments.count + 1)"
+        let fileLabel = newURLs.count == 1 ? newURLs[0].url.lastPathComponent : "\(newURLs.count) files"
+        isLoadingFiles = true
+        loadingStatusText = t("正在解析 \(fileLabel)...", "Loading \(fileLabel)...")
 
-        if !importedSeqs.isEmpty {
-            sequences.append(contentsOf: importedSeqs)
-            if importedSeqs.count >= 2 {
-                let ws = AlignmentResult.unalignedWorkspace(name: workspaceName, sequences: importedSeqs)
-                alignments.append(ws)
-                activeAlignmentTab = .editor
-                let targetSel = SidebarSelection.alignment(ws.id)
-                selection = targetSel
-                for key in importedSeqFileKeys {
-                    openedFileSelections[key] = targetSel
-                }
-            } else if let first = importedSeqs.first {
-                let targetSel = SidebarSelection.sequence(first.id)
-                selection = targetSel
-                for key in importedSeqFileKeys {
-                    openedFileSelections[key] = targetSel
+        Task.detached(priority: .userInitiated) {
+            var importedSeqs: [SequenceRecord] = []
+            var importedSeqFileKeys: [String] = []
+            var importedTrees: [(key: String, tree: TreeResult)] = []
+            var importedFromSnapGene = false
+            var errors: [String] = []
+            var workspaceName = defaultWorkspaceName
+
+            for item in newURLs {
+                let url = item.url
+                let ext = url.pathExtension.lowercased()
+                if ext == "nwk" || ext == "newick" || ext == "tree" || ext == "treefile" {
+                    do {
+                        let text = try String(contentsOf: url, encoding: .utf8)
+                        let root = try NewickParser.parse(text)
+                        let tree = TreeResult(
+                            name: url.deletingPathExtension().lastPathComponent,
+                            method: .fastTree,
+                            root: root,
+                            originalRoot: root,
+                            newick: text
+                        )
+                        importedTrees.append((key: item.key, tree: tree))
+                    } catch {
+                        errors.append("Failed to parse Newick file \(url.lastPathComponent): \(error.localizedDescription)")
+                    }
+                } else {
+                    do {
+                        if ext == "dna" || ext == "prot" || ext == "rna" {
+                            importedFromSnapGene = true
+                        }
+                        let recs = try SequenceFileLoader.load(from: url)
+                        if !recs.isEmpty {
+                            if importedSeqs.isEmpty {
+                                workspaceName = url.deletingPathExtension().lastPathComponent
+                            }
+                            importedSeqs.append(contentsOf: recs)
+                            importedSeqFileKeys.append(item.key)
+                        }
+                    } catch {
+                        errors.append("Failed to import \(url.lastPathComponent): \(error.localizedDescription)")
+                    }
                 }
             }
-        }
-        if !importedTrees.isEmpty {
-            for entry in importedTrees {
-                trees.append(entry.tree)
-                openedFileSelections[entry.key] = .tree(entry.tree.id)
-            }
-            if importedSeqs.isEmpty, let firstTree = importedTrees.first?.tree {
-                selection = .tree(firstTree.id)
+
+            let builtWorkspace: AlignmentResult? = (importedSeqs.count >= 2 || (importedFromSnapGene && !importedSeqs.isEmpty))
+                ? AlignmentResult.unalignedWorkspace(name: workspaceName, sequences: importedSeqs)
+                : nil
+            let finalSeqs = importedSeqs
+            let finalSeqKeys = importedSeqFileKeys
+            let finalTrees = importedTrees
+            let finalFirstErr = errors.first
+
+            await MainActor.run {
+                for item in newURLs {
+                    self.inFlightFileKeys.remove(item.key)
+                }
+                self.isLoadingFiles = false
+                self.loadingStatusText = ""
+
+                if !finalSeqs.isEmpty {
+                    self.registerSequences(finalSeqs)
+                    if let ws = builtWorkspace {
+                        self.alignments.append(ws)
+                        self.alignmentConfig.layoutMode = (ws.sequences.count > 100) ? .continuous : .wrapped
+                        self.activeAlignmentTab = .editor
+                        let targetSel = SidebarSelection.alignment(ws.id)
+                        self.selection = targetSel
+                        for key in finalSeqKeys {
+                            self.openedFileSelections[key] = targetSel
+                        }
+                    } else if let first = finalSeqs.first {
+                        let targetSel = SidebarSelection.sequence(first.id)
+                        self.selection = targetSel
+                        for key in finalSeqKeys {
+                            self.openedFileSelections[key] = targetSel
+                        }
+                    }
+                }
+                if !finalTrees.isEmpty {
+                    for entry in finalTrees {
+                        self.trees.append(entry.tree)
+                        self.openedFileSelections[entry.key] = .tree(entry.tree.id)
+                    }
+                    if finalSeqs.isEmpty, let firstTree = finalTrees.first?.tree {
+                        self.selection = .tree(firstTree.id)
+                    }
+                }
+                if let firstErr = finalFirstErr {
+                    self.presentError(firstErr)
+                }
             }
         }
     }
@@ -277,48 +586,66 @@ public final class AppViewModel: ObservableObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        if let targetID = appendTargetAlignmentID {
-            appendTargetAlignmentID = nil
+        let targetAppendID = appendTargetAlignmentID
+        appendTargetAlignmentID = nil
+        let nextTreeIdx = trees.count + 1
+        let nextAlnIdx = alignments.count + 1
+
+        isLoadingFiles = true
+        loadingStatusText = t("正在解析粘贴序列...", "Parsing pasted sequences...")
+
+        Task.detached(priority: .userInitiated) {
+            if targetAppendID == nil && trimmed.hasPrefix("(") && trimmed.hasSuffix(";") {
+                if let root = try? NewickParser.parse(trimmed) {
+                    let tree = TreeResult(name: "Pasted_Tree_\(nextTreeIdx)", method: .nj, root: root, originalRoot: root, newick: trimmed)
+                    await MainActor.run {
+                        self.isLoadingFiles = false
+                        self.loadingStatusText = ""
+                        self.trees.append(tree)
+                        self.selection = .tree(tree.id)
+                    }
+                    return
+                }
+            }
+
             do {
                 let recs = try SequenceFileLoader.load(text: trimmed)
-                appendSequences(to: targetID, records: recs)
+                let builtWS: AlignmentResult? = (targetAppendID == nil && recs.count >= 2)
+                    ? AlignmentResult.unalignedWorkspace(name: "Pasted_Seqs_\(nextAlnIdx)", sequences: recs)
+                    : nil
+                await MainActor.run {
+                    self.isLoadingFiles = false
+                    self.loadingStatusText = ""
+                    if let targetID = targetAppendID {
+                        self.appendSequences(to: targetID, records: recs)
+                        self.showToast(self.t("已粘贴并追加 \(recs.count) 条序列", "Pasted & appended \(recs.count) sequence(s)"))
+                    } else {
+                        self.registerSequences(recs)
+                        if let ws = builtWS {
+                            self.alignments.append(ws)
+                            self.alignmentConfig.layoutMode = (ws.sequences.count > 100) ? .continuous : .wrapped
+                            self.activeAlignmentTab = .editor
+                            self.selection = .alignment(ws.id)
+                            self.showToast(self.t("已粘贴导入 \(recs.count) 条序列", "Imported \(recs.count) pasted sequence(s)"))
+                        } else if let first = recs.first {
+                            self.selection = .sequence(first.id)
+                            self.showToast(self.t("已粘贴导入序列：\(first.name)", "Imported pasted sequence: \(first.name)"))
+                        }
+                    }
+                }
             } catch {
-                presentError(error.localizedDescription)
+                await MainActor.run {
+                    self.isLoadingFiles = false
+                    self.loadingStatusText = ""
+                    self.presentError(error.localizedDescription)
+                }
             }
-            return
-        }
-
-        if trimmed.hasPrefix("(") && trimmed.hasSuffix(";") {
-            do {
-                let root = try NewickParser.parse(trimmed)
-                let tree = TreeResult(name: "Pasted_Tree_\(trees.count + 1)", method: .nj, root: root, originalRoot: root, newick: trimmed)
-                trees.append(tree)
-                selection = .tree(tree.id)
-                return
-            } catch {
-                // 回退至序列解析
-            }
-        }
-
-        do {
-            let recs = try SequenceFileLoader.load(text: trimmed)
-            sequences.append(contentsOf: recs)
-            if recs.count >= 2 {
-                let ws = AlignmentResult.unalignedWorkspace(name: "Pasted_Seqs_\(alignments.count + 1)", sequences: recs)
-                alignments.append(ws)
-                activeAlignmentTab = .editor
-                selection = .alignment(ws.id)
-            } else if let first = recs.first {
-                selection = .sequence(first.id)
-            }
-        } catch {
-            presentError(error.localizedDescription)
         }
     }
 
     public func loadDemoDataset(protein: Bool = false) {
         let demo = protein ? SampleData.demoProteinSequences() : SampleData.demoDNASequences()
-        sequences.append(contentsOf: demo)
+        registerSequences(demo)
         let name = protein ? "Demo_Protein_6seqs" : "Demo_DNA_8seqs"
         let ws = AlignmentResult.unalignedWorkspace(name: name, sequences: demo)
         alignments.append(ws)
@@ -328,20 +655,29 @@ public final class AppViewModel: ObservableObject {
 
     public func appendSequences(to alignmentID: UUID, records: [SequenceRecord]) {
         guard let idx = alignments.firstIndex(where: { $0.id == alignmentID }), !records.isEmpty else { return }
-        sequences.append(contentsOf: records)
+        registerSequences(records)
         let combined = alignments[idx].sequences + records
-        let updated = AlignmentResult.unalignedWorkspace(
-            id: alignments[idx].id,
-            name: alignments[idx].name,
-            sequences: combined
-        )
-        alignments[idx] = updated
+        let alnID = alignments[idx].id
+        let alnName = alignments[idx].name
+        Task.detached(priority: .userInitiated) {
+            let updated = AlignmentResult.unalignedWorkspace(
+                id: alnID,
+                name: alnName,
+                sequences: combined
+            )
+            await MainActor.run {
+                if let liveIdx = self.alignments.firstIndex(where: { $0.id == alignmentID }) {
+                    self.alignments[liveIdx] = updated
+                }
+            }
+        }
     }
 
     // MARK: - 序列常用操作
 
     public func sequence(for id: UUID) -> SequenceRecord? {
-        sequences.first { $0.id == id }
+        if let hit = sequenceByID[id] { return hit }
+        return sequences.first { $0.id == id }
     }
 
     public func alignment(for id: UUID) -> AlignmentResult? {
@@ -365,7 +701,7 @@ public final class AppViewModel: ObservableObject {
             rawSequence: rcSeq,
             type: rec.type
         )
-        sequences.append(newRec)
+        registerSequences([newRec])
         selection = .sequence(newRec.id)
     }
 
@@ -380,12 +716,13 @@ public final class AppViewModel: ObservableObject {
             rawSequence: aa,
             type: .protein
         )
-        sequences.append(newRec)
+        registerSequences([newRec])
         selection = .sequence(newRec.id)
     }
 
     public func removeSequence(id: UUID) {
         sequences.removeAll { $0.id == id }
+        sequenceByID.removeValue(forKey: id)
         openedFileSelections = openedFileSelections.filter { $0.value != .sequence(id) }
         if selection == .sequence(id) {
             selection = alignments.first.map { .alignment($0.id) } ?? sequences.first.map { .sequence($0.id) } ?? .welcome

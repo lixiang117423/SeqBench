@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 BUILD_DIR="${PROJECT_DIR}/build"
 APP_BUNDLE="${BUILD_DIR}/SeqBench.app"
-VERSION="${VERSION:-0.5.5}"
+VERSION="${VERSION:-0.5.6}"
 DMG_PATH="${BUILD_DIR}/SeqBench-${VERSION}.dmg"
 
 VERSION="${VERSION}" bash "${PROJECT_DIR}/scripts/build_app.sh"

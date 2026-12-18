@@ -4,7 +4,7 @@ set -euo pipefail
 # SeqBench 原生 macOS .app 打包脚本（含 AppIcon.icns 与完整 UTI 默认应用关联；禁 rm / 禁 /tmp）
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-VERSION="${VERSION:-0.5.5}"
+VERSION="${VERSION:-0.5.6}"
 BREW_PREFIX="$(brew --prefix 2>/dev/null || echo /opt/homebrew)"
 BUILD_DIR="${PROJECT_DIR}/build"
 APP_BUNDLE="${BUILD_DIR}/SeqBench.app"
@@ -71,7 +71,7 @@ cat > "${CONTENTS_DIR}/Info.plist" << EOF
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>12</string>
+    <string>13</string>
     <key>DTSDKName</key>
     <string>macosx${SDK_VER}</string>
     <key>DTSDKBuild</key>
@@ -123,6 +123,24 @@ cat > "${CONTENTS_DIR}/Info.plist" << EOF
                 <string>gb</string>
                 <string>gbk</string>
                 <string>genbank</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>SnapGene Sequence File</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>local.lixiang.seqbench.snapgene</string>
+            </array>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>dna</string>
+                <string>prot</string>
+                <string>rna</string>
             </array>
         </dict>
         <dict>
@@ -187,6 +205,25 @@ cat > "${CONTENTS_DIR}/Info.plist" << EOF
                     <string>gb</string>
                     <string>gbk</string>
                     <string>genbank</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>local.lixiang.seqbench.snapgene</string>
+            <key>UTTypeDescription</key>
+            <string>SnapGene Sequence File</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>dna</string>
+                    <string>prot</string>
+                    <string>rna</string>
                 </array>
             </dict>
         </dict>

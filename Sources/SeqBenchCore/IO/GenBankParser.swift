@@ -105,11 +105,14 @@ public enum GenBankParser {
         let finalName = accession.isEmpty ? locusName : accession
         let desc = definitionLines.joined(separator: " ")
         let features = parseFeatures(featureLines)
+        let gapStats = SequenceRecord.scanGapStats(cleanedSeq.utf8)
 
         return SequenceRecord(
             name: finalName,
             description: desc,
-            rawSequence: cleanedSeq,
+            precleanedSequence: cleanedSeq,
+            ungappedLength: gapStats.ungapped,
+            hasGaps: gapStats.hasGaps,
             features: features
         )
     }
@@ -202,11 +205,51 @@ public enum GenBankParser {
 /// 统一文件加载入口（自动按扩展名或内容分发 FASTA / GenBank）
 public enum SequenceFileLoader {
     public static func load(from url: URL) throws -> [SequenceRecord] {
-        guard let text = (try? String(contentsOf: url, encoding: .utf8))
-            ?? (try? String(contentsOf: url, encoding: .isoLatin1)) else {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url, options: .mappedIfSafe)
+        } catch {
             throw SequenceParseError.unreadableFile(url.path)
         }
-        return try load(text: text, fileExtension: url.pathExtension.lowercased())
+
+        let ext = url.pathExtension.lowercased()
+        if ext == "dna" || ext == "prot" || ext == "rna" || SnapGeneParser.looksLikeSnapGene(data) {
+            let record = try SnapGeneParser.parse(
+                data: data,
+                defaultName: url.deletingPathExtension().lastPathComponent
+            )
+            return [record]
+        }
+        if ext == "gb" || ext == "gbk" || ext == "genbank" || looksLikeGenBank(data) {
+            guard let text = String(data: data, encoding: .utf8)
+                ?? String(data: data, encoding: .isoLatin1) else {
+                throw SequenceParseError.unreadableFile(url.path)
+            }
+            return try GenBankParser.parse(text)
+        }
+        return try FastaParser.parse(data: data)
+    }
+
+    private static func looksLikeGenBank(_ data: Data) -> Bool {
+        data.withUnsafeBytes { rawBuf in
+            let bytes = rawBuf.bindMemory(to: UInt8.self)
+            let limit = min(bytes.count, 1024)
+            guard limit >= 6, let base = bytes.baseAddress else { return false }
+            var i = 0
+            if limit >= 3 && base[0] == 0xEF && base[1] == 0xBB && base[2] == 0xBF {
+                i = 3
+            }
+            while i < limit && (base[i] == 32 || base[i] == 9 || base[i] == 10 || base[i] == 13) {
+                i += 1
+            }
+            guard i + 6 <= limit else { return false }
+            return base[i] == 76     // 'L'
+                && base[i + 1] == 79 // 'O'
+                && base[i + 2] == 67 // 'C'
+                && base[i + 3] == 85 // 'U'
+                && base[i + 4] == 83 // 'S'
+                && base[i + 5] == 32 // ' '
+        }
     }
 
     public static func load(text: String, fileExtension: String = "") throws -> [SequenceRecord] {

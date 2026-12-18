@@ -70,13 +70,7 @@ struct InspectorSidebarView: View {
     // MARK: - 比对工作区检查器
 
     private func activeAlignment(for alignment: AlignmentResult) -> AlignmentResult {
-        guard alignment.sequenceType.isNucleic else { return alignment }
-        switch viewModel.alignmentDisplayMode {
-        case .original:
-            return alignment
-        case .proteinFrame(let frame):
-            return alignment.translatedToProtein(frame: frame, table: viewModel.alignmentGeneticCode)
-        }
+        viewModel.cachedDisplayAlignment(for: alignment)
     }
 
     private func alignmentInspector(for alignment: AlignmentResult) -> some View {
@@ -114,9 +108,31 @@ struct InspectorSidebarView: View {
                         Text(scheme.localizedName(viewModel.language)).tag(scheme)
                     }
                 }
-                Picker(viewModel.t("参考序列", "Reference Row"), selection: $viewModel.alignmentConfig.referenceRowIndex) {
-                    ForEach(active.sequences.indices, id: \.self) { idx in
-                        Text(active.sequences[idx].name).tag(idx)
+                if active.sequences.count <= 100 {
+                    Picker(viewModel.t("参考序列", "Reference Row"), selection: $viewModel.alignmentConfig.referenceRowIndex) {
+                        ForEach(active.sequences.indices, id: \.self) { idx in
+                            Text(active.sequences[idx].name).tag(idx)
+                        }
+                    }
+                } else {
+                    let maxIdx = max(0, active.sequences.count - 1)
+                    let safeIdx = min(max(0, viewModel.alignmentConfig.referenceRowIndex), maxIdx)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Stepper(
+                            viewModel.t("参考行：#\(safeIdx + 1) / \(active.sequences.count)", "Ref Row: #\(safeIdx + 1) / \(active.sequences.count)"),
+                            value: Binding(
+                                get: { safeIdx },
+                                set: { viewModel.alignmentConfig.referenceRowIndex = $0 }
+                            ),
+                            in: 0...maxIdx
+                        )
+                        if safeIdx < active.sequences.count {
+                            Text(active.sequences[safeIdx].name)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
                     }
                 }
                 Toggle(viewModel.t("相同位点显示点号 (.)", "Dots (.) for Matches"), isOn: $viewModel.alignmentConfig.useDotsForMatches)

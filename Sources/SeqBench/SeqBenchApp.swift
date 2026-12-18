@@ -12,9 +12,13 @@ final class SeqBenchAppDelegate: NSObject, NSApplicationDelegate {
             handler(queued)
         }
     }
+    var onTriggerFind: (() -> Void)?
+    var onTriggerCopy: (() -> Bool)?
+    var onTriggerPaste: (() -> Bool)?
     private var pendingURLs: [URL] = []
     private var recentOpenTimestamps: [String: Date] = [:]
     private var windowObserver: NSObjectProtocol?
+    private var keyMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -29,6 +33,58 @@ final class SeqBenchAppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             self?.configureVisibleWindows()
         }
+        // 全局键盘监听：同时支持 Ctrl+F / Ctrl+C / Ctrl+V 与非输入框状态下的 ⌘C / ⌘V
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self = self else { return event }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let key = event.charactersIgnoringModifiers?.lowercased()
+            let isTextEditorFocused = (NSApp.keyWindow?.firstResponder is NSTextView)
+
+            if key == "f" && flags == .control {
+                DispatchQueue.main.async {
+                    self.onTriggerFind?()
+                }
+                return nil
+            }
+
+            if key == "c" && flags == .control {
+                if isTextEditorFocused {
+                    NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
+                    return nil
+                }
+                if self.onTriggerCopy?() == true {
+                    return nil
+                }
+                return event
+            }
+
+            if key == "v" && flags == .control {
+                if isTextEditorFocused {
+                    NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
+                    return nil
+                }
+                if self.onTriggerPaste?() == true {
+                    return nil
+                }
+                return event
+            }
+
+            if !isTextEditorFocused && flags == .command {
+                if key == "c", self.onTriggerCopy?() == true {
+                    return nil
+                }
+                if key == "v", self.onTriggerPaste?() == true {
+                    return nil
+                }
+            }
+
+            return event
+        }
+    }
+
+    deinit {
+        if let obs = windowObserver { NotificationCenter.default.removeObserver(obs) }
+        if let mon = keyMonitor { NSEvent.removeMonitor(mon) }
     }
 
     private func configureVisibleWindows() {
@@ -74,6 +130,21 @@ struct SeqBenchApp: App {
                             viewModel.importFiles(urls)
                         }
                     }
+                    appDelegate.onTriggerFind = {
+                        Task { @MainActor in
+                            viewModel.triggerFindInWorkspace()
+                        }
+                    }
+                    appDelegate.onTriggerCopy = {
+                        MainActor.assumeIsolated {
+                            viewModel.copyCurrentContext()
+                        }
+                    }
+                    appDelegate.onTriggerPaste = {
+                        MainActor.assumeIsolated {
+                            viewModel.pasteFromClipboard()
+                        }
+                    }
                 }
         }
         .defaultSize(width: 1280, height: 820)
@@ -99,6 +170,13 @@ struct SeqBenchApp: App {
                 Button(viewModel.t("载入合成蛋白示例数据（6 条）", "Load Synthetic Protein Demo (6 seqs)")) {
                     viewModel.loadDemoDataset(protein: true)
                 }
+            }
+
+            CommandGroup(after: .textEditing) {
+                Button(viewModel.t("查找序列...", "Find Sequence...")) {
+                    viewModel.triggerFindInWorkspace()
+                }
+                .keyboardShortcut("f", modifiers: .command)
             }
 
             CommandMenu(viewModel.t("分析", "Analysis")) {

@@ -29,12 +29,45 @@ struct ContentView: View {
             ZStack {
                 detailContent
 
+                if viewModel.isLoadingFiles && !viewModel.isRunningJob {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(viewModel.loadingStatusText.isEmpty ? viewModel.t("正在加载...", "Loading...") : viewModel.loadingStatusText)
+                            .font(.system(size: 13.5, weight: .medium))
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .seqGlassCapsule()
+                    .transition(.opacity)
+                }
+
                 if viewModel.isRunningJob {
                     jobOverlay
                         .transition(.scale(scale: 0.96).combined(with: .opacity))
                 }
+
+                if let toast = viewModel.toastMessage {
+                    VStack {
+                        Spacer()
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(Color.accentColor)
+                            Text(toast)
+                                .font(.system(size: 13, weight: .medium))
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .seqGlassCapsule()
+                        .padding(.bottom, 20)
+                    }
+                    .allowsHitTesting(false)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
+            .animation(.easeOut(duration: 0.16), value: viewModel.isLoadingFiles)
             .animation(.easeOut(duration: 0.18), value: viewModel.isRunningJob)
+            .animation(.easeOut(duration: 0.18), value: viewModel.toastMessage)
             .inspector(isPresented: $viewModel.showFileSidebar) {
                 SidebarView(viewModel: viewModel)
                     .inspectorColumnWidth(min: 225, ideal: 260, max: 360)
@@ -199,7 +232,7 @@ struct ContentView: View {
                         icon: "folder.badge.plus",
                         tint: Color.accentColor,
                         title: viewModel.t("打开序列文件", "Open Files"),
-                        subtitle: viewModel.t("FASTA · GenBank · Newick", "FASTA · GenBank · Newick")
+                        subtitle: viewModel.t("FASTA · GenBank · SnapGene · Newick", "FASTA · GenBank · SnapGene · Newick")
                     ) {
                         viewModel.openFilesPanel()
                     }
@@ -252,8 +285,8 @@ struct ContentView: View {
                 .frame(maxWidth: 720)
 
                 Text(viewModel.t(
-                    "也可将 .fasta、.fa、.fna、.gb、.gbk 或 .nwk 文件直接拖入窗口打开",
-                    "Or drop .fasta, .fa, .fna, .gb, .gbk, or .nwk files anywhere in this window"
+                    "也可将 .fasta、.fa、.fna、.gb、.gbk、.dna 或 .nwk 文件直接拖入窗口打开",
+                    "Or drop .fasta, .fa, .fna, .gb, .gbk, .dna, or .nwk files anywhere in this window"
                 ))
                 .font(.system(size: 13.5))
                 .foregroundStyle(.secondary)

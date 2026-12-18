@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import SeqBenchCore
 
@@ -47,19 +48,50 @@ struct AlignmentWorkspaceView: View {
 
     @State private var textFormat: Int = 0
     @State private var customLineLengthText: String = "80"
+    @State private var previewText: String = ""
+    @State private var previewIsTruncated: Bool = false
+    @State private var isGeneratingPreview: Bool = false
+
+    // ⌘F / Ctrl+F 序列检索状态
+    @State private var isSearchPresented: Bool = false
+    @State private var searchMode: AlignmentSearchMode = .name
+    @State private var searchQuery: String = ""
+    @State private var searchHits: [AlignmentSearchHit] = []
+    @State private var activeHitIndex: Int = 0
+    @State private var scrollRequestID: Int = 0
+    @State private var isSearching: Bool = false
+    @State private var searchTask: Task<Void, Never>?
+    @FocusState private var isSearchFieldFocused: Bool
 
     @State private var treeOptions = TreeRenderOptions()
     @State private var treeZoom: CGFloat = 1.0
     @State private var selectedTreeNodeID: UUID?
 
+    private enum AlignmentSearchMode: Int, CaseIterable, Identifiable {
+        case name = 0
+        case motif = 1
+
+        var id: Int { rawValue }
+    }
+
     private var activeAlignment: AlignmentResult {
-        guard alignment.sequenceType.isNucleic else { return alignment }
-        switch viewModel.alignmentDisplayMode {
-        case .original:
-            return alignment
-        case .proteinFrame(let frame):
-            return alignment.translatedToProtein(frame: frame, table: viewModel.alignmentGeneticCode)
+        viewModel.cachedDisplayAlignment(for: alignment)
+    }
+
+    private var currentCanvasHighlight: AlignmentCanvasHighlight {
+        guard isSearchPresented, !searchHits.isEmpty else {
+            return AlignmentCanvasHighlight(scrollRequestID: scrollRequestID)
         }
+        let safeIdx = min(max(0, activeHitIndex), searchHits.count - 1)
+        let activeHit = searchHits[safeIdx]
+        // 限制 matchedRows 集合构建规模，保证极端全命中时仍 O(1)
+        let matchedRows = Set(searchHits.prefix(2_000).map(\.row))
+        return AlignmentCanvasHighlight(
+            activeRow: activeHit.row,
+            activeColRange: activeHit.colRange,
+            matchedRows: matchedRows,
+            scrollRequestID: scrollRequestID
+        )
     }
 
     private var linkedTree: TreeResult? {
@@ -77,10 +109,26 @@ struct AlignmentWorkspaceView: View {
             }
             .onChange(of: alignment.id) { _, _ in
                 viewModel.alignmentDisplayMode = .original
+                viewModel.selectedAlignmentRows = []
+                viewModel.selectedAlignmentColRange = nil
+                viewModel.activeSearchRow = nil
                 selectedTreeNodeID = nil
+                resetSearchState(closeBar: false)
+                if !searchQuery.isEmpty {
+                    runSearch(autoScroll: true)
+                }
             }
             .onChange(of: viewModel.alignmentConfig.lineLength) { _, newValue in
                 customLineLengthText = "\(newValue)"
+            }
+            .onChange(of: viewModel.findTriggerCount) { _, _ in
+                openAndFocusSearch()
+            }
+            .onChange(of: searchQuery) { _, _ in
+                runSearch(autoScroll: true)
+            }
+            .onChange(of: searchMode) { _, _ in
+                runSearch(autoScroll: true)
             }
     }
 
@@ -152,8 +200,14 @@ struct AlignmentWorkspaceView: View {
                 macVectorGlassBar
             }
 
-            // 未比对提示胶囊（内嵌留白，不贴边撞侧栏）
-            if alignment.isUnaligned && viewModel.activeAlignmentTab == .editor {
+            // ⌘F / Ctrl+F 悬浮检索条（按序列名 / #行号 / 序列基序高速检索并精准定位）
+            if isSearchPresented && viewModel.activeAlignmentTab == .editor {
+                searchGlassBar
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
+            // 未比对提示胶囊（仅多条未比对序列时显示）
+            if alignment.isUnaligned && alignment.sequences.count >= 2 && viewModel.activeAlignmentTab == .editor {
                 HStack(spacing: 10) {
                     Image(systemName: "info.circle.fill")
                         .foregroundStyle(Color.orange)
@@ -413,6 +467,18 @@ struct AlignmentWorkspaceView: View {
                 .frame(width: 170)
                 .controlSize(.regular)
 
+                Button {
+                    if isSearchPresented {
+                        isSearchFieldFocused = true
+                    } else {
+                        openAndFocusSearch()
+                    }
+                } label: {
+                    Label(viewModel.t("查找", "Find"), systemImage: "magnifyingglass")
+                }
+                .controlSize(.regular)
+                .help(viewModel.t("按名称或序列检索 (⌘F / Ctrl+F)", "Find by sequence name or motif (⌘F / Ctrl+F)"))
+
                 Menu {
                     Button(viewModel.t("导出比对 FASTA (.fasta)...", "Export FASTA (.fasta)...")) {
                         let text = AlignmentExporter.toFASTA(activeAlignment, lineWidth: viewModel.alignmentConfig.lineLength)
@@ -449,7 +515,45 @@ struct AlignmentWorkspaceView: View {
     private var tabBody: some View {
         switch viewModel.activeAlignmentTab {
         case .editor:
-            AlignmentCanvasView(alignment: activeAlignment, config: viewModel.alignmentConfig)
+            AlignmentCanvasView(
+                alignment: activeAlignment,
+                config: viewModel.alignmentConfig,
+                highlight: currentCanvasHighlight,
+                interaction: AlignmentCanvasInteraction(
+                    language: viewModel.language,
+                    selectedRows: viewModel.selectedAlignmentRows,
+                    selectedColRange: viewModel.selectedAlignmentColRange,
+                    onSelectionChange: { rows, colRange in
+                        viewModel.selectedAlignmentRows = rows
+                        viewModel.selectedAlignmentColRange = colRange
+                    },
+                    onCopyFASTA: { ungapped in
+                        viewModel.copyAlignmentSelection(asFASTA: true, ungapped: ungapped)
+                    },
+                    onCopyPlain: { ungapped in
+                        viewModel.copyAlignmentSelection(asFASTA: false, ungapped: ungapped)
+                    },
+                    onCopyName: { row in
+                        viewModel.copyAlignmentSequenceName(row: row)
+                    },
+                    onPasteAppend: {
+                        viewModel.pasteFromClipboard()
+                    },
+                    onOpenPasteSheet: {
+                        viewModel.openAppendPasteSheet(for: alignment.id)
+                    },
+                    onOpenSingleSequence: { row in
+                        viewModel.openAlignmentRowInSequenceViewer(row: row)
+                    },
+                    onSetReferenceRow: { row in
+                        viewModel.alignmentConfig.referenceRowIndex = row
+                        if row < activeAlignment.sequences.count {
+                            let name = activeAlignment.sequences[row].name
+                            viewModel.showToast(viewModel.t("已设为参考序列：\(name)", "Reference row set: \(name)"))
+                        }
+                    }
+                )
+            )
         case .matrix:
             PairwiseMatrixView(viewModel: viewModel, alignment: activeAlignment)
         case .tree:
@@ -586,18 +690,61 @@ struct AlignmentWorkspaceView: View {
     }
 
     private var textExportTab: some View {
-        let outputText = (textFormat == 0)
-            ? AlignmentExporter.toClustal(activeAlignment, lineWidth: viewModel.alignmentConfig.lineLength)
-            : AlignmentExporter.toFASTA(activeAlignment, lineWidth: viewModel.alignmentConfig.lineLength)
+        let taskKey = "\(activeAlignment.id)-\(activeAlignment.revision)-\(textFormat)-\(viewModel.alignmentConfig.lineLength)"
+        return ZStack {
+            MonospaceTextPreviewView(text: previewText)
+                .background(Color(nsColor: .textBackgroundColor))
 
-        return ScrollView([.vertical, .horizontal]) {
-            Text(outputText)
-                .font(.system(size: 12, design: .monospaced))
-                .textSelection(.enabled)
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if isGeneratingPreview {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(viewModel.t("正在生成文本预览...", "Formatting text preview..."))
+                        .font(.system(size: 13))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .seqGlassCapsule()
+            }
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .task(id: taskKey) {
+            let currentAln = activeAlignment
+            let fmt = textFormat
+            let width = viewModel.alignmentConfig.lineLength
+            isGeneratingPreview = true
+            let (snippet, truncated) = await Task.detached(priority: .userInitiated) { () -> (String, Bool) in
+                let maxPreviewBytes = 220_000
+                let estCells = Int64(currentAln.sequences.count) * Int64(currentAln.alignmentLength)
+                let full: String
+                if estCells > 400_000 {
+                    // 超大比对：仅对前若干条序列或前缀生成快速预览，避免构造数十 MB 字符串阻塞预览
+                    let cappedSeqs = Array(currentAln.sequences.prefix(min(currentAln.sequences.count, 80)))
+                    let previewAln = AlignmentResult(
+                        id: currentAln.id,
+                        name: currentAln.name,
+                        engine: currentAln.engine,
+                        sequenceType: currentAln.sequenceType,
+                        sequences: cappedSeqs
+                    )
+                    full = (fmt == 0)
+                        ? AlignmentExporter.toClustal(previewAln, lineWidth: width)
+                        : AlignmentExporter.toFASTA(previewAln, lineWidth: width)
+                } else {
+                    full = (fmt == 0)
+                        ? AlignmentExporter.toClustal(currentAln, lineWidth: width)
+                        : AlignmentExporter.toFASTA(currentAln, lineWidth: width)
+                }
+                if full.utf8.count > maxPreviewBytes || estCells > 400_000 {
+                    let prefixStr = String(full.prefix(maxPreviewBytes))
+                    return (prefixStr + "\n\n... [Preview truncated for responsiveness. Use Copy All or Export for complete text.]\n", true)
+                }
+                return (full, false)
+            }.value
+            if !Task.isCancelled {
+                previewText = snippet
+                previewIsTruncated = truncated
+                isGeneratingPreview = false
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack(spacing: 10) {
                 Picker(viewModel.t("格式", "Format"), selection: $textFormat) {
@@ -607,8 +754,24 @@ struct AlignmentWorkspaceView: View {
                 .pickerStyle(.segmented)
                 .frame(width: 230)
 
+                if previewIsTruncated {
+                    Text(viewModel.t("大文件已截断预览，复制/导出为完整内容", "Preview truncated; Copy/Export outputs full alignment"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 Button {
-                    viewModel.copyToPasteboard(outputText)
+                    let currentAln = activeAlignment
+                    let fmt = textFormat
+                    let width = viewModel.alignmentConfig.lineLength
+                    Task.detached(priority: .userInitiated) {
+                        let full = (fmt == 0)
+                            ? AlignmentExporter.toClustal(currentAln, lineWidth: width)
+                            : AlignmentExporter.toFASTA(currentAln, lineWidth: width)
+                        await MainActor.run {
+                            viewModel.copyToPasteboard(full)
+                        }
+                    }
                 } label: {
                     Label(viewModel.t("复制全部", "Copy All"), systemImage: "doc.on.doc")
                 }
@@ -636,5 +799,244 @@ struct AlignmentWorkspaceView: View {
             viewModel.alignmentConfig.lineLength = min(300, max(20, val))
         }
         customLineLengthText = "\(viewModel.alignmentConfig.lineLength)"
+    }
+
+    // MARK: - ⌘F / Ctrl+F 悬浮检索条与逻辑
+
+    private var searchGlassBar: some View {
+        HStack(spacing: 8) {
+            Picker("", selection: $searchMode) {
+                Text(viewModel.t("名称", "Name")).tag(AlignmentSearchMode.name)
+                Text(viewModel.t("序列", "Motif")).tag(AlignmentSearchMode.motif)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 118)
+            .controlSize(.small)
+
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.secondary)
+                TextField(
+                    searchMode == .name
+                        ? viewModel.t("输入序列名称或 #行号（回车跳转）...", "Search sequence name or #row (Return to jump)...")
+                        : viewModel.t("输入 DNA/蛋白基序（如 ATG）...", "Search sequence motif (e.g. ATG)..."),
+                    text: $searchQuery
+                )
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .focused($isSearchFieldFocused)
+                .onSubmit {
+                    if NSEvent.modifierFlags.contains(.shift) {
+                        stepMatch(delta: -1)
+                    } else {
+                        stepMatch(delta: 1)
+                    }
+                }
+                .onExitCommand {
+                    resetSearchState(closeBar: true)
+                }
+
+                if !searchQuery.isEmpty {
+                    Button {
+                        searchQuery = ""
+                        searchHits = []
+                        activeHitIndex = 0
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Color(nsColor: .textBackgroundColor).opacity(0.85), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(Color.secondary.opacity(0.25), lineWidth: 0.75)
+            )
+            .frame(minWidth: 240, maxWidth: 380)
+
+            if isSearching {
+                ProgressView()
+                    .controlSize(.small)
+            } else if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if searchHits.isEmpty {
+                    Text(viewModel.t("无匹配", "No matches"))
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Color.orange)
+                } else {
+                    let safeIdx = min(activeHitIndex, searchHits.count - 1)
+                    let activeHit = searchHits[safeIdx]
+                    HStack(spacing: 6) {
+                        Text("\(safeIdx + 1) / \(searchHits.count)")
+                            .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(Color.accentColor)
+                        if activeHit.row < activeAlignment.sequences.count {
+                            let rowName = activeAlignment.sequences[activeHit.row].name
+                            if let colRange = activeHit.colRange {
+                                Text("\(rowName) @ \(colRange.lowerBound + 1)")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .frame(maxWidth: 200, alignment: .leading)
+                            } else {
+                                Text("#\(activeHit.row + 1) \(rowName)")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .frame(maxWidth: 200, alignment: .leading)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 2) {
+                Button {
+                    stepMatch(delta: -1)
+                } label: {
+                    Image(systemName: "chevron.up")
+                }
+                .controlSize(.small)
+                .disabled(searchHits.isEmpty)
+                .help(viewModel.t("上一个匹配 (⇧↩)", "Previous Match (⇧↩)"))
+
+                Button {
+                    stepMatch(delta: 1)
+                } label: {
+                    Image(systemName: "chevron.down")
+                }
+                .controlSize(.small)
+                .disabled(searchHits.isEmpty)
+                .help(viewModel.t("下一个匹配 (↩)", "Next Match (↩)"))
+            }
+
+            Button {
+                resetSearchState(closeBar: true)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11.5, weight: .semibold))
+            }
+            .buttonStyle(.borderless)
+            .help(viewModel.t("关闭检索 (Esc)", "Close Search (Esc)"))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .seqGlassBar(cornerRadius: 12)
+    }
+
+    private func openAndFocusSearch() {
+        withAnimation(.easeOut(duration: 0.14)) {
+            isSearchPresented = true
+        }
+        DispatchQueue.main.async {
+            isSearchFieldFocused = true
+        }
+        if !searchQuery.isEmpty && searchHits.isEmpty {
+            runSearch(autoScroll: true)
+        }
+    }
+
+    private func resetSearchState(closeBar: Bool) {
+        searchTask?.cancel()
+        searchHits = []
+        activeHitIndex = 0
+        isSearching = false
+        viewModel.activeSearchRow = nil
+        if closeBar {
+            withAnimation(.easeOut(duration: 0.14)) {
+                isSearchPresented = false
+            }
+            isSearchFieldFocused = false
+        }
+    }
+
+    private func runSearch(autoScroll: Bool) {
+        searchTask?.cancel()
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else {
+            searchHits = []
+            activeHitIndex = 0
+            isSearching = false
+            viewModel.activeSearchRow = nil
+            return
+        }
+
+        let targetAln = activeAlignment
+        let mode = searchMode
+        isSearching = true
+        searchTask = Task.detached(priority: .userInitiated) {
+            let hits: [AlignmentSearchHit]
+            switch mode {
+            case .name:
+                hits = targetAln.searchByName(q)
+            case .motif:
+                hits = targetAln.searchByMotif(q, maxHits: 5_000)
+            }
+            if Task.isCancelled { return }
+            await MainActor.run {
+                self.isSearching = false
+                self.searchHits = hits
+                self.activeHitIndex = 0
+                self.viewModel.activeSearchRow = hits.first?.row
+                if autoScroll && !hits.isEmpty {
+                    self.scrollRequestID &+= 1
+                }
+            }
+        }
+    }
+
+    private func stepMatch(delta: Int) {
+        guard !searchHits.isEmpty else { return }
+        let n = searchHits.count
+        activeHitIndex = ((activeHitIndex + delta) % n + n) % n
+        viewModel.activeSearchRow = searchHits[activeHitIndex].row
+        scrollRequestID &+= 1
+    }
+}
+
+/// 高性能只读等宽文本预览器（基于原生 NSTextView，替代大字符串 SwiftUI Text 防止布局卡死）
+private struct MonospaceTextPreviewView: NSViewRepresentable {
+    let text: String
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scrollView = NSScrollView()
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = NSColor.textBackgroundColor
+
+        let textView = NSTextView(frame: .zero)
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.isRichText = false
+        textView.usesFontPanel = false
+        textView.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        textView.textColor = NSColor.labelColor
+        textView.backgroundColor = NSColor.textBackgroundColor
+        textView.textContainerInset = NSSize(width: 14, height: 14)
+        textView.isHorizontallyResizable = true
+        textView.isVerticallyResizable = true
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = false
+        textView.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        scrollView.documentView = textView
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        guard let textView = scrollView.documentView as? NSTextView else { return }
+        if textView.string != text {
+            textView.string = text
+        }
     }
 }

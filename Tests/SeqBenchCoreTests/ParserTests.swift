@@ -86,4 +86,63 @@ final class ParserTests: XCTestCase {
         XCTAssertTrue(clustal.contains("Seq1"))
         XCTAssertTrue(clustal.contains("ATGGCT-AATAA 11"))
     }
+
+    func testSnapGeneBinaryParsingAndErrorHandling() throws {
+        func appendPacket(_ data: inout Data, type: UInt8, payload: Data) {
+            data.append(type)
+            var beLen = UInt32(payload.count).bigEndian
+            withUnsafeBytes(of: &beLen) { data.append(contentsOf: $0) }
+            data.append(payload)
+        }
+
+        var binary = Data()
+        // Cookie: "SnapGene" + DNA (1) + export (13) + import (13)
+        var cookie = Data("SnapGene".utf8)
+        cookie.append(contentsOf: [0, 1, 0, 13, 0, 13])
+        appendPacket(&binary, type: 9, payload: cookie)
+
+        // DNA sequence: flags=0x03 (Circular dsDNA) + "atggctgaataa"
+        var seqPayload = Data([0x03])
+        seqPayload.append(Data("atggctgaataa".utf8))
+        appendPacket(&binary, type: 0, payload: seqPayload)
+
+        // Features XML
+        let featXML = """
+        <?xml version="1.0"?><Features><Feature name="DemoCDS" directionality="1" type="CDS"><Segment range="1-12"/><Q name="product"><V text="demo protein"/></Q></Feature></Features>
+        """
+        appendPacket(&binary, type: 10, payload: Data(featXML.utf8))
+
+        // Primers XML (with duplicate simplified binding site that must be deduplicated)
+        let primerXML = """
+        <?xml version="1.0"?><Primers><Primer name="P1-R" sequence="TTATTC"><BindingSite location="7-12" boundStrand="1" meltingTemperature="52"/><BindingSite simplified="1" location="7-12" boundStrand="1" meltingTemperature="52"/></Primer></Primers>
+        """
+        appendPacket(&binary, type: 5, payload: Data(primerXML.utf8))
+
+        // Notes XML
+        let notesXML = "<Notes><Description>&lt;html&gt;&lt;body&gt;Synthetic plasmid&lt;/body&gt;&lt;/html&gt;</Description></Notes>"
+        appendPacket(&binary, type: 6, payload: Data(notesXML.utf8))
+
+        XCTAssertTrue(SnapGeneParser.looksLikeSnapGene(binary))
+        let rec = try SnapGeneParser.parse(data: binary, defaultName: "Plasmid_Demo")
+        XCTAssertEqual(rec.name, "Plasmid_Demo")
+        XCTAssertEqual(rec.type, .dna)
+        XCTAssertEqual(rec.rawSequence, "ATGGCTGAATAA")
+        XCTAssertEqual(rec.ungappedLength, 12)
+        XCTAssertTrue(rec.description.contains("Circular dsDNA"))
+        XCTAssertTrue(rec.description.contains("Synthetic plasmid"))
+        XCTAssertEqual(rec.features.count, 2)
+        XCTAssertEqual(rec.features[0].label, "DemoCDS")
+        XCTAssertEqual(rec.features[0].type, "CDS")
+        XCTAssertEqual(rec.features[0].start, 1)
+        XCTAssertEqual(rec.features[0].end, 12)
+        XCTAssertEqual(rec.features[0].strand, 1)
+        XCTAssertEqual(rec.features[1].label, "P1-R")
+        XCTAssertEqual(rec.features[1].type, "primer_bind")
+        XCTAssertEqual(rec.features[1].start, 7)
+        XCTAssertEqual(rec.features[1].end, 12)
+        XCTAssertEqual(rec.features[1].strand, -1)
+
+        // 损坏/非 SnapGene 二进制应明确报错
+        XCTAssertThrowsError(try SnapGeneParser.parse(data: Data("NotSnapGeneBinaryData".utf8)))
+    }
 }

@@ -66,29 +66,57 @@ public enum PairwiseMatrixCalculator {
     public static func compute(for alignment: AlignmentResult) -> PairwiseMatrix {
         let names = alignment.sequences.map(\.name)
         let n = names.count
-        let matrices = alignment.sequences.map { Array($0.rawSequence) }
         let totalCols = alignment.alignmentLength
 
         let identityCell = PairwiseCell(identityPercent: 100.0, diffCount: 0, comparedSites: totalCols, pDistance: 0.0)
         var grid = Array(repeating: Array(repeating: identityCell, count: n), count: n)
 
+        let rowBytes: [[UInt8]] = alignment.sequences.map { Array($0.rawSequence.utf8) }
+        let dash: UInt8 = 45 // '-'
+
         for i in 0..<n {
+            let a = rowBytes[i]
+            let aCount = a.count
             for j in (i + 1)..<n {
+                let b = rowBytes[j]
+                let bCount = b.count
+                let maxRow = min(totalCols, max(aCount, bCount))
+                let common = min(totalCols, min(aCount, bCount))
+
                 var compared = 0
                 var matches = 0
                 var diffs = 0
-                let a = matrices[i]
-                let b = matrices[j]
 
-                for col in 0..<totalCols {
-                    let ca: Character = col < a.count ? a[col] : "-"
-                    let cb: Character = col < b.count ? b[col] : "-"
-                    if ca == "-" && cb == "-" { continue }
-                    compared += 1
-                    if ca == cb {
-                        matches += 1
-                    } else {
-                        diffs += 1
+                a.withUnsafeBufferPointer { aPtr in
+                    b.withUnsafeBufferPointer { bPtr in
+                        guard let aBase = aPtr.baseAddress, let bBase = bPtr.baseAddress else { return }
+                        for col in 0..<common {
+                            let ca = aBase[col]
+                            let cb = bBase[col]
+                            if ca == dash && cb == dash { continue }
+                            compared += 1
+                            if ca == cb {
+                                matches += 1
+                            } else {
+                                diffs += 1
+                            }
+                        }
+                        // 虚拟右补齐尾部：超出较短序列长度的部分视为 '-'
+                        if aCount > common {
+                            for col in common..<maxRow {
+                                if aBase[col] != dash {
+                                    compared += 1
+                                    diffs += 1
+                                }
+                            }
+                        } else if bCount > common {
+                            for col in common..<maxRow {
+                                if bBase[col] != dash {
+                                    compared += 1
+                                    diffs += 1
+                                }
+                            }
+                        }
                     }
                 }
 

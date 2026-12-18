@@ -30,7 +30,15 @@ struct SequenceWorkspaceView: View {
             searchHits: searchHits,
             activeHitIndex: activeHitIndex,
             selectionRange: $viewModel.sequenceSelectionRange,
-            scrollToPosition: viewModel.sequenceScrollToPosition
+            scrollToPosition: viewModel.sequenceScrollToPosition,
+            language: viewModel.language,
+            onCopyText: { text, toast in
+                viewModel.copyToPasteboard(text)
+                viewModel.showToast(toast)
+            },
+            onPasteClipboard: {
+                viewModel.pasteFromClipboard()
+            }
         )
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: 10) {
@@ -146,15 +154,20 @@ struct SequenceWorkspaceView: View {
                     }
                     Button(viewModel.t("复制序列", "Copy Seq")) {
                         viewModel.copyToPasteboard(sub)
+                        viewModel.showToast(viewModel.t("已复制选中序列（\(sub.count) \(record.type.unitLabel)）", "Copied selection (\(sub.count) \(record.type.unitLabel))"))
                     }
                     .controlSize(.mini)
                     if record.type.isNucleic {
                         Button(viewModel.t("复制反向互补", "Copy RevComp")) {
-                            viewModel.copyToPasteboard(TranslationEngine.reverseComplement(sub))
+                            let rc = TranslationEngine.reverseComplement(sub)
+                            viewModel.copyToPasteboard(rc)
+                            viewModel.showToast(viewModel.t("已复制反向互补（\(rc.count) bp）", "Copied RevComp (\(rc.count) bp)"))
                         }
                         .controlSize(.mini)
                         Button(viewModel.t("复制翻译 (+1)", "Copy AA (+1)")) {
-                            viewModel.copyToPasteboard(TranslationEngine.translateString(sub, frame: 1, table: viewModel.sequenceConfig.geneticCode))
+                            let aa = TranslationEngine.translateString(sub, frame: 1, table: viewModel.sequenceConfig.geneticCode)
+                            viewModel.copyToPasteboard(aa)
+                            viewModel.showToast(viewModel.t("已复制翻译蛋白（\(aa.count) aa）", "Copied translation (\(aa.count) aa)"))
                         }
                         .controlSize(.mini)
                     }

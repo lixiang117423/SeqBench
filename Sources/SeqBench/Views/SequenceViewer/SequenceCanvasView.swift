@@ -40,6 +40,9 @@ struct SequenceCanvasView: NSViewRepresentable {
     let activeHitIndex: Int
     @Binding var selectionRange: ClosedRange<Int>?
     let scrollToPosition: Int?
+    var language: AppLanguage = .zhHans
+    var onCopyText: ((String, String) -> Void)?
+    var onPasteClipboard: (() -> Void)?
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSScrollView()
@@ -56,12 +59,18 @@ struct SequenceCanvasView: NSViewRepresentable {
                 self.selectionRange = range
             }
         }
+        docView.language = language
+        docView.onCopyText = onCopyText
+        docView.onPasteClipboard = onPasteClipboard
         scrollView.documentView = docView
         return scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let docView = scrollView.documentView as? SequenceDocumentNSView else { return }
+        docView.language = language
+        docView.onCopyText = onCopyText
+        docView.onPasteClipboard = onPasteClipboard
         let needsScroll = docView.lastScrolledPosition != scrollToPosition
         docView.configure(
             record: record,
@@ -83,11 +92,14 @@ final class SequenceDocumentNSView: NSView {
     override var acceptsFirstResponder: Bool { true }
 
     var onSelectionChange: ((ClosedRange<Int>?) -> Void)?
+    var language: AppLanguage = .zhHans
+    var onCopyText: ((String, String) -> Void)?
+    var onPasteClipboard: (() -> Void)?
     var lastScrolledPosition: Int?
 
     private var record: SequenceRecord?
-    private var seqChars: [Character] = []
-    private var compChars: [Character] = []
+    private var seqBytes: [UInt8] = []
+    private var compBytes: [UInt8] = []
     private var config = SequenceViewConfig()
     private var searchHits: [SearchHit] = []
     private var activeHitIndex: Int = 0
@@ -113,7 +125,12 @@ final class SequenceDocumentNSView: NSView {
         activeHitIndex: Int,
         selectionRange: ClosedRange<Int>?
     ) {
-        let seqChanged = (self.record?.id != record.id || self.record?.rawSequence != record.rawSequence)
+        let seqChanged = (self.record?.id != record.id || self.record?.length != record.length || self.record?.rawSequence != record.rawSequence)
+        let configChanged = (self.config != config)
+        let hitsChanged = (self.searchHits.count != searchHits.count || self.activeHitIndex != activeHitIndex)
+        let selChanged = (self.selectionRange != selectionRange)
+        guard seqChanged || configChanged || hitsChanged || selChanged else { return }
+
         let transChanged = seqChanged
             || self.config.translationMode != config.translationMode
             || self.config.geneticCode != config.geneticCode
@@ -125,14 +142,16 @@ final class SequenceDocumentNSView: NSView {
         self.selectionRange = selectionRange
 
         if seqChanged {
-            self.seqChars = Array(record.rawSequence)
-            self.compChars = record.type.isNucleic ? Array(TranslationEngine.complement(record.rawSequence)) : []
+            self.seqBytes = Array(record.rawSequence.utf8)
+            self.compBytes = record.type.isNucleic ? Array(TranslationEngine.complement(record.rawSequence).utf8) : []
         }
         if transChanged {
             rebuildTranslations()
         }
 
-        recalculateLayout()
+        if seqChanged || configChanged {
+            recalculateLayout()
+        }
         needsDisplay = true
     }
 
@@ -173,7 +192,7 @@ final class SequenceDocumentNSView: NSView {
         blockHeight = CGFloat(rowsPerBlock) * rowHeight + blockSpacing
 
         let lineLen = max(20, config.lineLength)
-        let totalBlocks = max(1, Int(ceil(Double(max(1, seqChars.count)) / Double(lineLen))))
+        let totalBlocks = max(1, Int(ceil(Double(max(1, seqBytes.count)) / Double(lineLen))))
         let groupGaps = config.groupByTen ? max(0, (lineLen - 1) / 10) : 0
         let contentWidth = leftGutter + CGFloat(lineLen) * charWidth + CGFloat(groupGaps) * (charWidth * 0.7) + 90.0
         let contentHeight = topPadding + CGFloat(totalBlocks) * blockHeight + 30.0
@@ -200,7 +219,7 @@ final class SequenceDocumentNSView: NSView {
     }
 
     private func basePosition(at point: NSPoint) -> Int? {
-        guard !seqChars.isEmpty else { return nil }
+        guard !seqBytes.isEmpty else { return nil }
         let lineLen = max(20, config.lineLength)
         let blockIdx = Int(floor((point.y - topPadding) / blockHeight))
         guard blockIdx >= 0 else { return 1 }
@@ -213,7 +232,7 @@ final class SequenceDocumentNSView: NSView {
         let col = config.groupByTen ? (groupIdx * 10 + colInGroup) : Int(floor(relX / charWidth))
         let clampedCol = min(lineLen - 1, max(0, col))
         let pos = blockIdx * lineLen + clampedCol + 1
-        return min(seqChars.count, max(1, pos))
+        return min(seqBytes.count, max(1, pos))
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -237,6 +256,133 @@ final class SequenceDocumentNSView: NSView {
         }
     }
 
+    @objc func copy(_ sender: Any?) {
+        guard let record = record else { return }
+        if let range = selectionRange {
+            let sub = record.subsequence(start: range.lowerBound, end: range.upperBound)
+            onCopyText?(sub, language.t("已复制选中序列：\(range.lowerBound)–\(range.upperBound)（\(sub.count) \(record.type.unitLabel)）", "Copied selection: \(range.lowerBound)–\(range.upperBound) (\(sub.count) \(record.type.unitLabel))"))
+        } else {
+            onCopyText?(FastaParser.format([record]), language.t("已复制 FASTA：\(record.name)（\(record.ungappedLength) \(record.type.unitLabel)）", "Copied FASTA: \(record.name) (\(record.ungappedLength) \(record.type.unitLabel))"))
+        }
+    }
+
+    @objc func paste(_ sender: Any?) {
+        onPasteClipboard?()
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let record = record else { return nil }
+        window?.makeFirstResponder(self)
+        let menu = NSMenu(title: "SingleSequenceActions")
+
+        if let range = selectionRange {
+            let copySel = NSMenuItem(
+                title: language.t("复制选中序列 (\(range.lowerBound)–\(range.upperBound))", "Copy Selected Sequence (\(range.lowerBound)–\(range.upperBound))"),
+                action: #selector(handleCopySelectionPlain(_:)),
+                keyEquivalent: ""
+            )
+            copySel.target = self
+            menu.addItem(copySel)
+
+            let copySelFasta = NSMenuItem(
+                title: language.t("复制选中区段为 FASTA", "Copy Selection as FASTA"),
+                action: #selector(handleCopySelectionFASTA(_:)),
+                keyEquivalent: ""
+            )
+            copySelFasta.target = self
+            menu.addItem(copySelFasta)
+
+            if record.type.isNucleic {
+                let copySelRC = NSMenuItem(
+                    title: language.t("复制选中区段反向互补", "Copy Selected Reverse Complement"),
+                    action: #selector(handleCopySelectionRC(_:)),
+                    keyEquivalent: ""
+                )
+                copySelRC.target = self
+                menu.addItem(copySelRC)
+            }
+            menu.addItem(.separator())
+        }
+
+        let copyFullFasta = NSMenuItem(
+            title: language.t("复制完整 FASTA", "Copy Full FASTA"),
+            action: #selector(handleCopyFullFASTA(_:)),
+            keyEquivalent: ""
+        )
+        copyFullFasta.target = self
+        menu.addItem(copyFullFasta)
+
+        let copyFullPlain = NSMenuItem(
+            title: language.t("仅复制完整纯序列", "Copy Full Plain Sequence"),
+            action: #selector(handleCopyFullPlain(_:)),
+            keyEquivalent: ""
+        )
+        copyFullPlain.target = self
+        menu.addItem(copyFullPlain)
+
+        if record.type.isNucleic {
+            let copyFullRC = NSMenuItem(
+                title: language.t("复制完整反向互补序列", "Copy Full Reverse Complement"),
+                action: #selector(handleCopyFullRC(_:)),
+                keyEquivalent: ""
+            )
+            copyFullRC.target = self
+            menu.addItem(copyFullRC)
+        }
+
+        menu.addItem(.separator())
+        let pasteNew = NSMenuItem(
+            title: language.t("从剪贴板粘贴序列 (⌘V / Ctrl+V)", "Paste Sequences from Clipboard (⌘V / Ctrl+V)"),
+            action: #selector(handlePaste(_:)),
+            keyEquivalent: ""
+        )
+        pasteNew.target = self
+        menu.addItem(pasteNew)
+
+        return menu
+    }
+
+    @objc private func handleCopySelectionPlain(_ sender: Any?) {
+        guard let record = record, let range = selectionRange else { return }
+        let sub = record.subsequence(start: range.lowerBound, end: range.upperBound)
+        onCopyText?(sub, language.t("已复制选中序列：\(range.lowerBound)–\(range.upperBound)（\(sub.count) \(record.type.unitLabel)）", "Copied selection: \(range.lowerBound)–\(range.upperBound) (\(sub.count) \(record.type.unitLabel))"))
+    }
+
+    @objc private func handleCopySelectionFASTA(_ sender: Any?) {
+        guard let record = record, let range = selectionRange else { return }
+        let sub = record.subsequence(start: range.lowerBound, end: range.upperBound)
+        let subRec = SequenceRecord(name: "\(record.name)_\(range.lowerBound)-\(range.upperBound)", rawSequence: sub, type: record.type)
+        onCopyText?(FastaParser.format([subRec]), language.t("已复制选中区段 FASTA（\(sub.count) \(record.type.unitLabel)）", "Copied selection FASTA (\(sub.count) \(record.type.unitLabel))"))
+    }
+
+    @objc private func handleCopySelectionRC(_ sender: Any?) {
+        guard let record = record, let range = selectionRange else { return }
+        let sub = record.subsequence(start: range.lowerBound, end: range.upperBound)
+        let rc = TranslationEngine.reverseComplement(sub)
+        onCopyText?(rc, language.t("已复制选中区段反向互补（\(rc.count) bp）", "Copied selected RevComp (\(rc.count) bp)"))
+    }
+
+    @objc private func handleCopyFullFASTA(_ sender: Any?) {
+        guard let record = record else { return }
+        onCopyText?(FastaParser.format([record]), language.t("已复制 FASTA：\(record.name)（\(record.ungappedLength) \(record.type.unitLabel)）", "Copied FASTA: \(record.name) (\(record.ungappedLength) \(record.type.unitLabel))"))
+    }
+
+    @objc private func handleCopyFullPlain(_ sender: Any?) {
+        guard let record = record else { return }
+        let seq = record.ungappedSequence
+        onCopyText?(seq, language.t("已复制纯序列：\(record.name)（\(seq.count) \(record.type.unitLabel)）", "Copied sequence: \(record.name) (\(seq.count) \(record.type.unitLabel))"))
+    }
+
+    @objc private func handleCopyFullRC(_ sender: Any?) {
+        guard let record = record else { return }
+        let rc = TranslationEngine.reverseComplement(record.ungappedSequence)
+        onCopyText?(rc, language.t("已复制反向互补序列（\(rc.count) bp）", "Copied reverse complement (\(rc.count) bp)"))
+    }
+
+    @objc private func handlePaste(_ sender: Any?) {
+        onPasteClipboard?()
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext, let record = record else { return }
 
@@ -244,10 +390,10 @@ final class SequenceDocumentNSView: NSView {
         NSColor.textBackgroundColor.setFill()
         ctx.fill(dirtyRect)
 
-        guard !seqChars.isEmpty else { return }
+        guard !seqBytes.isEmpty else { return }
 
         let lineLen = max(20, config.lineLength)
-        let totalBlocks = Int(ceil(Double(seqChars.count) / Double(lineLen)))
+        let totalBlocks = Int(ceil(Double(seqBytes.count) / Double(lineLen)))
         let firstBlock = max(0, Int(floor((dirtyRect.minY - topPadding) / blockHeight)) - 1)
         let lastBlock = min(totalBlocks - 1, Int(ceil((dirtyRect.maxY - topPadding) / blockHeight)) + 1)
         guard firstBlock <= lastBlock else { return }
@@ -261,7 +407,7 @@ final class SequenceDocumentNSView: NSView {
 
         for b in firstBlock...lastBlock {
             let blockStartPos = b * lineLen + 1 // 1-based
-            let blockEndPos = min(seqChars.count, (b + 1) * lineLen)
+            let blockEndPos = min(seqBytes.count, (b + 1) * lineLen)
             let countInBlock = blockEndPos - blockStartPos + 1
             var y = topPadding + CGFloat(b) * blockHeight
 
@@ -326,7 +472,7 @@ final class SequenceDocumentNSView: NSView {
 
             for col in 0..<countInBlock {
                 let pos = blockStartPos + col
-                let ch = seqChars[pos - 1]
+                let ch = Character(UnicodeScalar(seqBytes[pos - 1]))
                 let x = xOffset(forColumnInBlock: col)
                 let cellRect = NSRect(x: x, y: y, width: charWidth, height: rowHeight)
 
@@ -378,14 +524,14 @@ final class SequenceDocumentNSView: NSView {
             y += rowHeight
 
             // 5. 互补链
-            if showComp && compChars.count == seqChars.count {
+            if showComp && compBytes.count == seqBytes.count {
                 ("3'" as NSString).draw(
                     at: NSPoint(x: 10, y: y + 1),
                     withAttributes: [.font: smallFont, .foregroundColor: NSColor.tertiaryLabelColor]
                 )
                 for col in 0..<countInBlock {
                     let pos = blockStartPos + col
-                    let ch = compChars[pos - 1]
+                    let ch = Character(UnicodeScalar(compBytes[pos - 1]))
                     let x = xOffset(forColumnInBlock: col)
                     (String(ch) as NSString).draw(
                         at: NSPoint(x: x, y: y + 1),

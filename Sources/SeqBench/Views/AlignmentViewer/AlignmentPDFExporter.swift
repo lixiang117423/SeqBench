@@ -36,7 +36,7 @@ public enum AlignmentPDFExporter {
         let consensusChars = Array(alignment.consensus)
         let iupacChars = Array(alignment.iupacConsensus)
         let conservedFlags = alignment.isColumnConserved
-        let logoColumns = alignment.logoColumns
+        let logoColumns = config.consensusStyle.showsSeqLogo ? alignment.logoColumns : []
         let refRow = min(max(0, config.referenceRowIndex), max(0, nSeq - 1))
 
         let logoH: CGFloat = config.consensusStyle.showsSeqLogo ? max(28.0, rowH * 2.8) : 0.0

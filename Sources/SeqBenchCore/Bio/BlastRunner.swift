@@ -551,7 +551,7 @@ public struct NCBIBlastClient: Sendable {
         req.httpMethod = "POST"
         req.httpBody = formBody
         req.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        req.setValue("SeqBench-macOS/0.5.7", forHTTPHeaderField: "User-Agent")
+        req.setValue("SeqBench-macOS/0.5.8", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await session.data(for: req)
         try validateHTTP(response: response, data: data)
@@ -570,7 +570,7 @@ public struct NCBIBlastClient: Sendable {
             URLQueryItem(name: "RID", value: rid)
         ]
         var req = URLRequest(url: comps.url!)
-        req.setValue("SeqBench-macOS/0.5.7", forHTTPHeaderField: "User-Agent")
+        req.setValue("SeqBench-macOS/0.5.8", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: req)
         try validateHTTP(response: response, data: data)
         return Self.parseStatusResponse(String(decoding: data, as: UTF8.self))
@@ -614,7 +614,7 @@ public struct NCBIBlastClient: Sendable {
             URLQueryItem(name: "RID", value: rid)
         ]
         var req = URLRequest(url: comps.url!)
-        req.setValue("SeqBench-macOS/0.5.7", forHTTPHeaderField: "User-Agent")
+        req.setValue("SeqBench-macOS/0.5.8", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: req)
         try validateHTTP(response: response, data: data)
         return data

@@ -4,7 +4,7 @@ set -euo pipefail
 # SeqBench 原生 macOS .app 打包脚本（含 AppIcon.icns 与完整 UTI 默认应用关联；禁 rm / 禁 /tmp）
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-VERSION="${VERSION:-0.5.7}"
+VERSION="${VERSION:-0.5.8}"
 BREW_PREFIX="$(brew --prefix 2>/dev/null || echo /opt/homebrew)"
 BUILD_DIR="${PROJECT_DIR}/build"
 APP_BUNDLE="${BUILD_DIR}/SeqBench.app"
@@ -71,7 +71,7 @@ cat > "${CONTENTS_DIR}/Info.plist" << EOF
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>14</string>
+    <string>15</string>
     <key>DTSDKName</key>
     <string>macosx${SDK_VER}</string>
     <key>DTSDKBuild</key>
@@ -86,6 +86,22 @@ cat > "${CONTENTS_DIR}/Info.plist" << EOF
     <string>NSApplication</string>
     <key>CFBundleDocumentTypes</key>
     <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>SeqBench Workspace</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>local.lixiang.seqbench.workspace</string>
+            </array>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>seqbench</string>
+            </array>
+        </dict>
         <dict>
             <key>CFBundleTypeName</key>
             <string>FASTA / Alignment Sequence File</string>
@@ -161,6 +177,26 @@ cat > "${CONTENTS_DIR}/Info.plist" << EOF
                 <string>tree</string>
                 <string>treefile</string>
             </array>
+        </dict>
+    </array>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>local.lixiang.seqbench.workspace</string>
+            <key>UTTypeDescription</key>
+            <string>SeqBench Workspace Archive</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>seqbench</string>
+                </array>
+            </dict>
         </dict>
     </array>
     <key>UTImportedTypeDeclarations</key>

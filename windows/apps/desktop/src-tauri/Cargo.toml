@@ -1,6 +1,6 @@
 [package]
 name = "seqbench-desktop"
-version = "0.5.7"
+version = "0.5.8"
 description = "SeqBench — Local-First Sequence Alignment, SeqLogo & Phylogeny Workbench (Windows Tauri v2)"
 authors = ["SeqBench Contributors"]
 license = "MIT"

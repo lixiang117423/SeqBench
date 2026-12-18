@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (2026-12-18 17:09)
+## v0.5.8 (2026-12-18 17:11)
 - **Workspace Persistence & Portable `.seqbench` Project Files (macOS)**:
   - Added `WorkspaceSnapshot` & zlib-compressed `WorkspaceArchiveCodec` (`Sources/SeqBenchCore/IO/WorkspaceSnapshot.swift`) with magic header (`SQBW01\n`) and plain-JSON fallback.
   - Added automatic debounced (1.2 s) and on-quit (`applicationWillTerminate`) session persistence to `~/Library/Application Support/SeqBench/last_session.seqbench` with automatic startup restore (sequences, alignments, trees, features, InterPro/BLAST caches, active tab & in-place translation frame).

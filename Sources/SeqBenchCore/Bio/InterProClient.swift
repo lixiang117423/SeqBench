@@ -397,7 +397,7 @@ public struct InterProClient: Sendable {
         req.httpBody = formBody
         req.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
         req.setValue("text/plain", forHTTPHeaderField: "Accept")
-        req.setValue("SeqBench-macOS/0.5.7", forHTTPHeaderField: "User-Agent")
+        req.setValue("SeqBench-macOS/0.5.8", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await session.data(for: req)
         try validateHTTP(response: response, data: data)
@@ -413,7 +413,7 @@ public struct InterProClient: Sendable {
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.setValue("text/plain", forHTTPHeaderField: "Accept")
-        req.setValue("SeqBench-macOS/0.5.7", forHTTPHeaderField: "User-Agent")
+        req.setValue("SeqBench-macOS/0.5.8", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await session.data(for: req)
         try validateHTTP(response: response, data: data)
@@ -430,7 +430,7 @@ public struct InterProClient: Sendable {
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("SeqBench-macOS/0.5.7", forHTTPHeaderField: "User-Agent")
+        req.setValue("SeqBench-macOS/0.5.8", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await session.data(for: req)
         try validateHTTP(response: response, data: data)

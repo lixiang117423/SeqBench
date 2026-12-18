@@ -1,0 +1,26 @@
+# Cover Letter (*iMeta*)
+
+December 18, 2026
+
+Dear Editors-in-Chief of *iMeta*,
+
+I am pleased to submit the manuscript entitled **"SeqBench: A Local-First Native Desktop Workbench for High-Performance Sequence Analysis, Gene Family Visualization, and Reproducible Publication Provenance"** for consideration as a Research / Method Article in *iMeta*.
+
+Despite rapid advances in individual bioinformatics algorithms, routine desktop workflows for sequence curation, multiple sequence alignment, phylogenetic reconstruction, conserved domain scanning, physicochemical profiling, and integrated gene-family figure generation remain fragmented across multiple CLI tools, web servers, and legacy JVM-based viewers. This fragmentation introduces installation barriers, substantial memory overhead on large datasets, privacy concerns for unpublished sequences, and loss of methodological provenance.
+
+In this work, I present **SeqBench (v0.6.1)**, an MIT-licensed, local-first desktop workbench natively engineered in Swift/SwiftUI/CoreGraphics for Apple Silicon macOS and paired with a cross-platform Windows companion edition (Tauri v2/Rust/React) sharing compressed `.seqbench` project archives. Key contributions of this manuscript include:
+
+1. **Native performance and memory efficiency:** Standardized 5-replicate benchmarks across 100 to 30,000 sequences (0.10–58.62 MB) demonstrate that SeqBench consumes 1.74×–3.15× less peak memory than AliView, Unipro UGENE, and Jalview at 58.62 MB while maintaining 2.0–4.7 ms/frame (>200 FPS) Retina 2× interactive viewport rendering.
+2. **Zero-setup, process-isolated bioinformatics engine integration:** SeqBench bundles 10 self-contained local binaries on macOS (MAFFT, MUSCLE 5, Clustal Omega, Kalign 4, FastTree, IQ-TREE 3, RAxML-NG, and HMMER 3.4) under strict OS child-process isolation ("mere aggregation") alongside offline ExPASy ProtParam, NEB virtual agarose gel, and PCR/RT-qPCR primer design modules.
+3. **End-to-end gene-family publication graphics and automated provenance:** Demonstrated on 100% public *Arabidopsis thaliana* TAIR10 data, SeqBench identifies all 72 canonical WRKY genes via local genome-wide `hmmsearch`, highlights all three chimeric TIR-NBS-LRR-WRKY immune receptors (`AtWRKY16/TTR1`, `AtWRKY19`, and `AtWRKY52/RRS1`) via dual-HMM scanning, exports editable 3-panel publication vector figures (PDF/SVG/600 DPI PNG), and generates one-click English/Chinese Methods paragraphs with verified BibTeX citations.
+
+This manuscript is original, has not been published previously, and is not under consideration elsewhere. All code, reproducible benchmark drivers, and public validation datasets are openly available under the MIT License at https://github.com/lixiang117423/SeqBench. The author declares no competing interests.
+
+Thank you for your time and consideration.
+
+Sincerely,
+
+**Xiang Li**
+Independent Researcher
+Yazhou Bay Science and Technology City, Sanya, Hainan, China
+GitHub: https://github.com/lixiang117423/SeqBench

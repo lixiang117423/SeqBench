@@ -110,7 +110,7 @@ def main() -> None:
                 "benchmark scripts and raw timings comparing SeqBench against AliView 1.33, Jalview 2.11.5, "
                 "Unipro UGENE 53.1, and Biopython."
             ),
-            "creators": [{"name": "Li, Xiang", "affiliation": "SeqBench Contributors"}],
+            "creators": [{"name": "Li, Xiang", "affiliation": "Independent Researcher, Yazhou Bay Science and Technology City, Sanya, Hainan, China"}],
             "keywords": [
                 "SeqBench",
                 "bioinformatics",

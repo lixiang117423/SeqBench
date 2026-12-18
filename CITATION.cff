@@ -10,6 +10,7 @@ url: "https://github.com/lixiang117423/SeqBench"
 authors:
   - family-names: "Li"
     given-names: "Xiang"
+    affiliation: "Independent Researcher, Yazhou Bay Science and Technology City, Sanya, Hainan, China"
 keywords:
   - bioinformatics
   - multiple sequence alignment

@@ -6,7 +6,30 @@ struct SidebarView: View {
     @ObservedObject var viewModel: AppViewModel
 
     var body: some View {
-        List(selection: $viewModel.selection) {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(viewModel.t("文件与工作区", "Files & Workspaces"))
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        viewModel.showFileSidebar = false
+                    }
+                } label: {
+                    Image(systemName: "sidebar.right")
+                        .font(.system(size: 14, weight: .medium))
+                }
+                .buttonStyle(.borderless)
+                .help(viewModel.t("折叠右侧文件栏 (⌘⌥S)", "Collapse Right File Sidebar (⌘⌥S)"))
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 48)
+
+            Divider()
+                .opacity(0.45)
+
+            List(selection: $viewModel.selection) {
             Section {
                 ForEach(viewModel.alignments) { aln in
                     HStack(spacing: 8) {
@@ -143,26 +166,8 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            HStack(spacing: 8) {
-                Text(viewModel.t("文件与工作区", "Files & Workspaces"))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button {
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        viewModel.showFileSidebar = false
-                    }
-                } label: {
-                    Image(systemName: "sidebar.right")
-                        .font(.system(size: 13.5, weight: .medium))
-                }
-                .buttonStyle(.borderless)
-                .help(viewModel.t("折叠右侧文件栏 (⌘⌥S)", "Collapse Right File Sidebar (⌘⌥S)"))
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-        }
+        .scrollContentBackground(.hidden)
+        .contentMargins(.top, 4, for: .scrollContent)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack(spacing: 8) {
                 Button {
@@ -188,5 +193,7 @@ struct SidebarView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
         }
+        }
+        .ignoresSafeArea(.container, edges: .top)
     }
 }

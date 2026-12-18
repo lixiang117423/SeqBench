@@ -4,7 +4,7 @@ set -euo pipefail
 # SeqBench 原生 macOS .app 打包脚本（含 AppIcon.icns 与完整 UTI 默认应用关联；禁 rm / 禁 /tmp）
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-VERSION="${VERSION:-0.5.6}"
+VERSION="${VERSION:-0.5.7}"
 BREW_PREFIX="$(brew --prefix 2>/dev/null || echo /opt/homebrew)"
 BUILD_DIR="${PROJECT_DIR}/build"
 APP_BUNDLE="${BUILD_DIR}/SeqBench.app"
@@ -71,7 +71,7 @@ cat > "${CONTENTS_DIR}/Info.plist" << EOF
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>13</string>
+    <string>14</string>
     <key>DTSDKName</key>
     <string>macosx${SDK_VER}</string>
     <key>DTSDKBuild</key>

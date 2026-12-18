@@ -9,6 +9,8 @@ public struct ToolPaths: Codable, Equatable, Sendable {
     public var fastTreePath: String
     public var iqtreePath: String
     public var raxmlNGPath: String
+    /// 本地 NCBI BLAST+ bin 目录（自动定位 blastn / blastp / blastx / tblastn / tblastx / makeblastdb）
+    public var blastBinDir: String
     /// 默认计算线程数（0 表示自动调用全部可用核心；>=1 表示固定线程数）
     public var threadCount: Int
 
@@ -20,6 +22,7 @@ public struct ToolPaths: Codable, Equatable, Sendable {
         fastTreePath: String = "",
         iqtreePath: String = "",
         raxmlNGPath: String = "",
+        blastBinDir: String = "",
         threadCount: Int = 0
     ) {
         self.mafftPath = mafftPath
@@ -29,11 +32,12 @@ public struct ToolPaths: Codable, Equatable, Sendable {
         self.fastTreePath = fastTreePath
         self.iqtreePath = iqtreePath
         self.raxmlNGPath = raxmlNGPath
+        self.blastBinDir = blastBinDir
         self.threadCount = max(0, threadCount)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case mafftPath, musclePath, clustaloPath, kalignPath, fastTreePath, iqtreePath, raxmlNGPath, threadCount
+        case mafftPath, musclePath, clustaloPath, kalignPath, fastTreePath, iqtreePath, raxmlNGPath, blastBinDir, threadCount
     }
 
     public init(from decoder: Decoder) throws {
@@ -45,7 +49,29 @@ public struct ToolPaths: Codable, Equatable, Sendable {
         self.fastTreePath = try c.decodeIfPresent(String.self, forKey: .fastTreePath) ?? ""
         self.iqtreePath = try c.decodeIfPresent(String.self, forKey: .iqtreePath) ?? ""
         self.raxmlNGPath = try c.decodeIfPresent(String.self, forKey: .raxmlNGPath) ?? ""
+        self.blastBinDir = try c.decodeIfPresent(String.self, forKey: .blastBinDir) ?? ""
         self.threadCount = max(0, try c.decodeIfPresent(Int.self, forKey: .threadCount) ?? 0)
+    }
+
+    /// 解析指定 BLAST+ 子程序（如 blastn / blastp / makeblastdb）的完整可执行路径
+    public func blastExecutablePath(for programName: String) -> String {
+        let trimmed = blastBinDir.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fm = FileManager.default
+        if !trimmed.isEmpty {
+            let candidate = (trimmed as NSString).appendingPathComponent(programName)
+            if fm.isExecutableFile(atPath: candidate) {
+                return candidate
+            }
+            // 允许用户直接填写了某个 blastn 可执行文件路径，自动取父目录
+            if fm.isExecutableFile(atPath: trimmed) {
+                let parent = (trimmed as NSString).deletingLastPathComponent
+                let sibling = (parent as NSString).appendingPathComponent(programName)
+                if fm.isExecutableFile(atPath: sibling) {
+                    return sibling
+                }
+            }
+        }
+        return ToolDetector.findExecutable(candidates: [programName])
     }
 
     /// 默认推荐线程数：当前机器可用逻辑核心数的一半（至少 1）
@@ -86,6 +112,10 @@ public struct ToolPaths: Codable, Equatable, Sendable {
             decoded.fastTreePath = resolvePreferredPath(saved: decoded.fastTreePath, detected: detected.fastTreePath)
             decoded.iqtreePath = resolvePreferredPath(saved: decoded.iqtreePath, detected: detected.iqtreePath)
             decoded.raxmlNGPath = resolvePreferredPath(saved: decoded.raxmlNGPath, detected: detected.raxmlNGPath)
+            if decoded.blastBinDir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || !FileManager.default.isExecutableFile(atPath: decoded.blastExecutablePath(for: "blastn")) {
+                decoded.blastBinDir = detected.blastBinDir
+            }
             return decoded
         }
         return detected
@@ -206,14 +236,17 @@ public enum ToolDetector {
     }
 
     public static func autoDetectPaths() -> ToolPaths {
-        ToolPaths(
+        let blastnFound = findExecutable(candidates: ["blastn"])
+        let blastDir = blastnFound.isEmpty ? "" : (blastnFound as NSString).deletingLastPathComponent
+        return ToolPaths(
             mafftPath: findExecutable(candidates: ["mafft"]),
             musclePath: findExecutable(candidates: ["muscle"]),
             clustaloPath: findExecutable(candidates: ["clustalo"]),
             kalignPath: findExecutable(candidates: ["kalign", "kalign3"]),
             fastTreePath: findExecutable(candidates: ["FastTree", "fasttree"]),
             iqtreePath: findExecutable(candidates: ["iqtree3", "iqtree2", "iqtree"]),
-            raxmlNGPath: findExecutable(candidates: ["raxml-ng"])
+            raxmlNGPath: findExecutable(candidates: ["raxml-ng"]),
+            blastBinDir: blastDir
         )
     }
 
@@ -226,7 +259,8 @@ public enum ToolDetector {
             probeTool(name: "Kalign", path: paths.kalignPath, args: ["--version"]),
             probeTool(name: "FastTree", path: paths.fastTreePath, args: ["-help"]),
             probeTool(name: "IQ-TREE", path: paths.iqtreePath, args: ["--version"]),
-            probeTool(name: "RAxML-NG", path: paths.raxmlNGPath, args: ["--version"])
+            probeTool(name: "RAxML-NG", path: paths.raxmlNGPath, args: ["--version"]),
+            probeTool(name: "BLAST+", path: paths.blastExecutablePath(for: "blastn"), args: ["-version"])
         ]
     }
 

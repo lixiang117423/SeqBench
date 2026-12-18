@@ -22,7 +22,7 @@ Pre-built installers for both **macOS (Apple Silicon `.dmg`)** and **Windows x64
 bash scripts/build_dmg.sh
 
 # Open the DMG and drag SeqBench.app into Applications
-open build/SeqBench-0.5.6.dmg
+open build/SeqBench-0.5.7.dmg
 ```
 
 After dragging `SeqBench.app` into `/Applications`, right-click any `.fasta` / `.fa` / `.fna` / `.gb` / `.nwk` file in Finder → **Get Info (显示简介)** → **Open with (打开方式)** → choose **SeqBench** → **Change All... (全部更改)** to set it as your default app.

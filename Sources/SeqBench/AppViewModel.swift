@@ -29,9 +29,32 @@ public final class AppViewModel: ObservableObject {
     @Published public var showPasteSheet: Bool = false
     @Published public var showAlignSheet: Bool = false
     @Published public var showTreeSheet: Bool = false
+    @Published public var showInterProSheet: Bool = false
+    @Published public var showBlastSheet: Bool = false
     @Published public var alignSheetPreselectedIDs: Set<UUID> = []
     @Published public var treeSheetSourceAlignmentID: UUID?
     @Published public var appendTargetAlignmentID: UUID?
+    @Published public var interProSheetCandidates: [SequenceRecord] = []
+    @Published public var interProSheetPreselectedIDs: Set<UUID> = []
+    @Published public var interProSheetOwnerAlignmentID: UUID? = nil
+    @Published public var blastSheetQueryCandidates: [SequenceRecord] = []
+    @Published public var blastSheetPreselectedQueryIDs: Set<UUID> = []
+    @Published public var blastSheetSubjectCandidates: [SequenceRecord] = []
+    @Published public var blastSheetOwnerAlignmentID: UUID? = nil
+
+    // 在线 EBI InterProScan 设置与结果缓存（默认关闭，用户显式开启后才可运行）
+    @Published public var interProSettings: InterProSettings = InterProSettings.loadSaved() {
+        didSet { interProSettings.save() }
+    }
+    @Published public var interProReportsByAlignment: [UUID: InterProWorkspaceReport] = [:]
+    @Published public var interProAnalysesBySequence: [UUID: InterProSequenceAnalysis] = [:]
+
+    // BLAST 设置与结果缓存（本地模式免开启，NCBI 在线模式默认关闭）
+    @Published public var blastSettings: BlastSettings = BlastSettings.loadSaved() {
+        didSet { blastSettings.save() }
+    }
+    @Published public var blastReportsByAlignment: [UUID: BlastReport] = [:]
+    @Published public var blastReportsBySequence: [UUID: BlastReport] = [:]
 
     // 共享左侧检查器状态（支持原生 NavigationSplitView 左侧折叠栏与各工作区联动）
     @Published var alignmentConfig = AlignmentViewConfig()
@@ -64,6 +87,7 @@ public final class AppViewModel: ObservableObject {
 
     private var activeAlignmentRunner: AlignmentRunner?
     private var activeTreeRunner: TreeRunner?
+    private var activeBlastRunner: LocalBlastRunner?
     private var activeTask: Task<Void, Never>?
     private var orfTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
@@ -939,8 +963,544 @@ public final class AppViewModel: ObservableObject {
     public func cancelCurrentJob() {
         activeAlignmentRunner?.cancel()
         activeTreeRunner?.cancel()
+        activeBlastRunner?.cancel()
         activeTask?.cancel()
         finishJob()
+    }
+
+    // MARK: - 在线 EBI InterProScan 5 Domain 分析（默认关闭，需用户开启后显式触发）
+
+    public func openInterProDialog(forAlignment alignmentID: UUID) {
+        guard let aln = alignment(for: alignmentID) else { return }
+        interProSheetCandidates = aln.sequences
+        interProSheetOwnerAlignmentID = alignmentID
+
+        var preselected: Set<UUID> = []
+        if !selectedAlignmentRows.isEmpty {
+            for row in selectedAlignmentRows.sorted().prefix(InterProClient.maxBatchSize) {
+                if row >= 0 && row < aln.sequences.count {
+                    preselected.insert(aln.sequences[row].id)
+                }
+            }
+        } else if let searchRow = activeSearchRow, searchRow >= 0, searchRow < aln.sequences.count {
+            preselected.insert(aln.sequences[searchRow].id)
+        } else if let first = aln.sequences.first {
+            preselected.insert(first.id)
+        }
+        interProSheetPreselectedIDs = preselected
+        showInterProSheet = true
+    }
+
+    public func openInterProDialog(forSequence sequenceID: UUID) {
+        guard let rec = sequence(for: sequenceID) else { return }
+        interProSheetCandidates = [rec]
+        interProSheetPreselectedIDs = [rec.id]
+        interProSheetOwnerAlignmentID = nil
+        showInterProSheet = true
+    }
+
+    public func runInterProScan(
+        records: [SequenceRecord],
+        strategy: InterProNucleicStrategy,
+        applications: [String],
+        includeGOTerms: Bool,
+        includePathways: Bool,
+        ownerAlignmentID: UUID?
+    ) {
+        guard interProSettings.isEnabled else {
+            presentLocalizedError(InterProError.featureDisabled)
+            return
+        }
+        guard interProSettings.isEmailEmptyOrValid else {
+            presentLocalizedError(InterProError.invalidEmail)
+            return
+        }
+        guard !records.isEmpty else {
+            presentLocalizedError(InterProError.emptySequence)
+            return
+        }
+
+        // 同步保存本次选用的数据库与注释选项
+        interProSettings.selectedApplications = applications
+        interProSettings.includeGOTerms = includeGOTerms
+        interProSettings.includePathways = includePathways
+
+        let snapshotSettings = interProSettings
+        let code = (ownerAlignmentID != nil) ? alignmentGeneticCode : sequenceConfig.geneticCode
+
+        isRunningJob = true
+        jobTitle = t(
+            "正在运行 EBI InterProScan Domain 分析（\(records.count) 条序列）...",
+            "Running EBI InterProScan Domain Analysis (\(records.count) seqs)..."
+        )
+        jobLogLines = [
+            t("目标服务：EMBL-EBI InterProScan 5 REST API（HTTPS）", "Endpoint: EMBL-EBI InterProScan 5 REST API (HTTPS)")
+        ]
+
+        let client = InterProClient()
+        activeTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let results = try await client.runBatch(
+                    records: records,
+                    settings: snapshotSettings,
+                    strategy: strategy,
+                    geneticCode: code,
+                    onProgress: { [weak self] line in
+                        Task { @MainActor in
+                            self?.appendJobLog(line)
+                        }
+                    }
+                )
+                try Task.checkCancellation()
+
+                var totalHits = 0
+                for item in results {
+                    self.interProAnalysesBySequence[item.sourceSequenceID] = item
+                    totalHits += item.hits.count
+                }
+
+                if let alnID = ownerAlignmentID {
+                    var merged = self.interProReportsByAlignment[alnID]?.analyses ?? []
+                    for item in results {
+                        if let existingIdx = merged.firstIndex(where: { $0.sourceSequenceID == item.sourceSequenceID }) {
+                            merged[existingIdx] = item
+                        } else {
+                            merged.append(item)
+                        }
+                    }
+                    self.interProReportsByAlignment[alnID] = InterProWorkspaceReport(
+                        workspaceID: alnID,
+                        createdAt: Date(),
+                        analyses: merged
+                    )
+                    self.selection = .alignment(alnID)
+                    self.activeAlignmentTab = .domains
+                }
+
+                self.finishJob()
+                self.showToast(self.t(
+                    "InterProScan 完成：共检出 \(totalHits) 个结构域命中",
+                    "InterProScan complete: \(totalHits) domain hits found"
+                ))
+            } catch {
+                self.finishJob()
+                if let iprErr = error as? InterProError, iprErr == .cancelled {
+                    return
+                }
+                if !(error is CancellationError) {
+                    self.presentLocalizedError(error)
+                }
+            }
+        }
+    }
+
+    @discardableResult
+    public func importInterProHitsAsFeatures(analysis: InterProSequenceAnalysis) -> Int {
+        let sourceType = sequence(for: analysis.sourceSequenceID)?.type
+            ?? (analysis.submittedType == "n" ? .dna : .protein)
+        let incoming = analysis.toSequenceFeatures(sourceType: sourceType)
+        guard !incoming.isEmpty else {
+            showToast(t("当前结果无结构域可写入", "No domain hits to import"))
+            return 0
+        }
+
+        var addedCount = 0
+        if let idx = sequences.firstIndex(where: { $0.id == analysis.sourceSequenceID }) {
+            let existingKeys = Set(sequences[idx].features.map { "\($0.label)|\($0.start)|\($0.end)|\($0.strand)" })
+            let uniqueNew = incoming.filter { !existingKeys.contains("\($0.label)|\($0.start)|\($0.end)|\($0.strand)") }
+            if !uniqueNew.isEmpty {
+                sequences[idx].features.append(contentsOf: uniqueNew)
+                sequenceByID[sequences[idx].id] = sequences[idx]
+                addedCount = uniqueNew.count
+            }
+        }
+
+        // 同步更新包含该序列的比对工作区副本
+        for aIdx in alignments.indices {
+            if let sIdx = alignments[aIdx].sequences.firstIndex(where: { $0.id == analysis.sourceSequenceID }) {
+                let existingKeys = Set(alignments[aIdx].sequences[sIdx].features.map { "\($0.label)|\($0.start)|\($0.end)|\($0.strand)" })
+                let uniqueNew = incoming.filter { !existingKeys.contains("\($0.label)|\($0.start)|\($0.end)|\($0.strand)") }
+                if !uniqueNew.isEmpty {
+                    alignments[aIdx].sequences[sIdx].features.append(contentsOf: uniqueNew)
+                    if addedCount == 0 {
+                        addedCount = uniqueNew.count
+                    }
+                }
+            }
+        }
+
+        if addedCount > 0 {
+            showToast(t("已写入 \(addedCount) 条结构域 Feature", "Imported \(addedCount) domain features"))
+        } else {
+            showToast(t("所有结构域 Feature 已存在，未重复写入", "All domain features already exist"))
+        }
+        return addedCount
+    }
+
+    public func exportInterProSVG(analyses: [InterProSequenceAnalysis], baseName: String) {
+        let svg = InterProSVGExporter.render(analyses: analyses)
+        let safeName = baseName.replacingOccurrences(of: "/", with: "_")
+        saveText(svg, defaultName: "\(safeName)_domains.svg", allowedExtensions: ["svg"])
+    }
+
+    public func exportInterProTSV(analyses: [InterProSequenceAnalysis], baseName: String) {
+        let tsv = InterProSequenceAnalysis.toTSV(analyses: analyses)
+        let safeName = baseName.replacingOccurrences(of: "/", with: "_")
+        saveText(tsv, defaultName: "\(safeName)_domains.tsv", allowedExtensions: ["tsv"])
+    }
+
+    public func exportPublicationDomainPDF(
+        analyses: [InterProSequenceAnalysis],
+        includedHitIDs: Set<UUID>,
+        customLabels: [UUID: String],
+        config: PublicationDomainFigureConfig,
+        baseName: String
+    ) {
+        let data = PublicationDomainRenderer.toPDFData(
+            analyses: analyses,
+            includedHitIDs: includedHitIDs,
+            customLabels: customLabels,
+            config: config
+        )
+        let safeName = baseName.replacingOccurrences(of: "/", with: "_")
+        saveData(data, defaultName: "\(safeName)_publication_domains.pdf", allowedExtensions: ["pdf"])
+    }
+
+    public func exportPublicationDomainSVG(
+        analyses: [InterProSequenceAnalysis],
+        includedHitIDs: Set<UUID>,
+        customLabels: [UUID: String],
+        config: PublicationDomainFigureConfig,
+        baseName: String
+    ) {
+        let svg = InterProSVGExporter.renderPublicationFigure(
+            analyses: analyses,
+            includedHitIDs: includedHitIDs,
+            customLabels: customLabels,
+            config: config
+        )
+        let safeName = baseName.replacingOccurrences(of: "/", with: "_")
+        saveText(svg, defaultName: "\(safeName)_publication_domains.svg", allowedExtensions: ["svg"])
+    }
+
+    public func exportPublicationDomainPNG(
+        analyses: [InterProSequenceAnalysis],
+        includedHitIDs: Set<UUID>,
+        customLabels: [UUID: String],
+        config: PublicationDomainFigureConfig,
+        baseName: String
+    ) {
+        let data = PublicationDomainRenderer.toPNGData(
+            analyses: analyses,
+            includedHitIDs: includedHitIDs,
+            customLabels: customLabels,
+            config: config,
+            scale: 4.0
+        )
+        let safeName = baseName.replacingOccurrences(of: "/", with: "_")
+        saveData(data, defaultName: "\(safeName)_publication_domains_600dpi.png", allowedExtensions: ["png"])
+    }
+
+    public func copyPublicationDomainImage(
+        analyses: [InterProSequenceAnalysis],
+        includedHitIDs: Set<UUID>,
+        customLabels: [UUID: String],
+        config: PublicationDomainFigureConfig
+    ) {
+        let png = PublicationDomainRenderer.toPNGData(
+            analyses: analyses,
+            includedHitIDs: includedHitIDs,
+            customLabels: customLabels,
+            config: config,
+            scale: 4.0
+        )
+        guard !png.isEmpty, let image = NSImage(data: png) else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.writeObjects([image])
+        pb.setData(png, forType: .png)
+        showToast(t("已复制出版级高清结构域图到剪贴板", "Copied publication domain figure to clipboard"))
+    }
+
+    // MARK: - BLAST（本地选序列做库 / 本地数据库 / NCBI 在线 QBlast）
+
+    public func openBlastDialog() {
+        switch selection {
+        case .alignment(let alnID):
+            openBlastDialog(forAlignment: alnID)
+        case .sequence(let seqID):
+            openBlastDialog(forSequence: seqID)
+        default:
+            guard !sequences.isEmpty else { return }
+            blastSheetQueryCandidates = sequences
+            blastSheetSubjectCandidates = sequences
+            blastSheetPreselectedQueryIDs = sequences.first.map { [$0.id] } ?? []
+            blastSheetOwnerAlignmentID = nil
+            showBlastSheet = true
+        }
+    }
+
+    public func openBlastDialog(forAlignment alignmentID: UUID) {
+        guard let aln = alignment(for: alignmentID) else { return }
+        blastSheetQueryCandidates = aln.sequences
+        // Subject 候选合并当前工作区序列与全局已加载序列（去重），方便跨文件直接选序列做本地库
+        var seen: Set<UUID> = []
+        var subjects: [SequenceRecord] = []
+        for s in aln.sequences where seen.insert(s.id).inserted {
+            subjects.append(s)
+        }
+        for s in sequences where seen.insert(s.id).inserted {
+            subjects.append(s)
+        }
+        blastSheetSubjectCandidates = subjects
+        blastSheetOwnerAlignmentID = alignmentID
+
+        var preselected: Set<UUID> = []
+        if !selectedAlignmentRows.isEmpty {
+            for row in selectedAlignmentRows.sorted().prefix(10) where row >= 0 && row < aln.sequences.count {
+                preselected.insert(aln.sequences[row].id)
+            }
+        } else if let searchRow = activeSearchRow, searchRow >= 0, searchRow < aln.sequences.count {
+            preselected.insert(aln.sequences[searchRow].id)
+        } else if let first = aln.sequences.first {
+            preselected.insert(first.id)
+        }
+        blastSheetPreselectedQueryIDs = preselected
+        showBlastSheet = true
+    }
+
+    public func openBlastDialog(forSequence sequenceID: UUID) {
+        guard let rec = sequence(for: sequenceID) else { return }
+        blastSheetQueryCandidates = [rec]
+        var subjects: [SequenceRecord] = [rec]
+        for s in sequences where s.id != rec.id {
+            subjects.append(s)
+        }
+        blastSheetSubjectCandidates = subjects
+        blastSheetPreselectedQueryIDs = [rec.id]
+        blastSheetOwnerAlignmentID = nil
+        showBlastSheet = true
+    }
+
+    @discardableResult
+    public func addSavedLocalBlastDatabase(from url: URL, fallbackIsNucleic: Bool) -> LocalBlastDatabase {
+        let resolved = LocalBlastRunner.resolveDatabasePrefix(from: url)
+        let dbName = url.deletingPathExtension().lastPathComponent
+        let isNucl = resolved.isNucleic ?? fallbackIsNucleic
+        if let existing = blastSettings.savedLocalDatabases.first(where: { $0.path == resolved.prefix }) {
+            return existing
+        }
+        let item = LocalBlastDatabase(
+            name: dbName,
+            path: resolved.prefix,
+            isFastaSource: resolved.isFasta,
+            isNucleic: isNucl
+        )
+        blastSettings.savedLocalDatabases.insert(item, at: 0)
+        return item
+    }
+
+    public func removeSavedLocalBlastDatabase(id: UUID) {
+        blastSettings.savedLocalDatabases.removeAll { $0.id == id }
+    }
+
+    public func runLocalBlastAgainstSequences(
+        queries: [SequenceRecord],
+        subjects: [SequenceRecord],
+        params: BlastSearchParameters,
+        ownerAlignmentID: UUID?
+    ) {
+        let runner = LocalBlastRunner()
+        activeBlastRunner = runner
+        isRunningJob = true
+        jobTitle = t(
+            "正在运行本地 \(params.program.rawValue.uppercased())（\(queries.count) 条 Query vs \(subjects.count) 条序列）...",
+            "Running Local \(params.program.rawValue.uppercased()) (\(queries.count) query vs \(subjects.count) subjects)..."
+        )
+        jobLogLines = [t("本地模式：自动在 ~/tmp/seqbench/ 建库并比对", "Local mode: auto-indexing temporary DB in ~/tmp/seqbench/")]
+
+        let paths = toolPaths
+        activeTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let report = try await runner.runAgainstSequences(
+                    queries: queries,
+                    subjects: subjects,
+                    params: params,
+                    toolPaths: paths,
+                    workspaceID: ownerAlignmentID,
+                    onLog: { [weak self] line in
+                        Task { @MainActor in self?.appendJobLog(line) }
+                    }
+                )
+                try Task.checkCancellation()
+                self.deliverBlastReport(report, queries: queries, ownerAlignmentID: ownerAlignmentID)
+            } catch {
+                self.finishJob()
+                if !(error is CancellationError) {
+                    self.presentLocalizedError(error)
+                }
+            }
+        }
+    }
+
+    public func runLocalBlastAgainstDatabase(
+        queries: [SequenceRecord],
+        database: LocalBlastDatabase,
+        params: BlastSearchParameters,
+        ownerAlignmentID: UUID?
+    ) {
+        let runner = LocalBlastRunner()
+        activeBlastRunner = runner
+        isRunningJob = true
+        jobTitle = t(
+            "正在运行本地 \(params.program.rawValue.uppercased()) vs \(database.name)...",
+            "Running Local \(params.program.rawValue.uppercased()) vs \(database.name)..."
+        )
+        jobLogLines = [t("本地数据库：\(database.path)", "Local DB: \(database.path)")]
+
+        let paths = toolPaths
+        activeTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let report = try await runner.runAgainstLocalDatabase(
+                    queries: queries,
+                    database: database,
+                    params: params,
+                    toolPaths: paths,
+                    workspaceID: ownerAlignmentID,
+                    onLog: { [weak self] line in
+                        Task { @MainActor in self?.appendJobLog(line) }
+                    }
+                )
+                try Task.checkCancellation()
+                self.deliverBlastReport(report, queries: queries, ownerAlignmentID: ownerAlignmentID)
+            } catch {
+                self.finishJob()
+                if !(error is CancellationError) {
+                    self.presentLocalizedError(error)
+                }
+            }
+        }
+    }
+
+    public func runNCBIOnlineBlast(
+        queries: [SequenceRecord],
+        database: String,
+        params: BlastSearchParameters,
+        ownerAlignmentID: UUID?
+    ) {
+        guard blastSettings.isOnlineEnabled else {
+            presentLocalizedError(BlastError.onlineDisabled)
+            return
+        }
+        let client = NCBIBlastClient()
+        let snapshotSettings = blastSettings
+        isRunningJob = true
+        jobTitle = t(
+            "正在运行 NCBI 在线 \(params.program.rawValue.uppercased()) vs \(database)...",
+            "Running NCBI Online \(params.program.rawValue.uppercased()) vs \(database)..."
+        )
+        jobLogLines = [t("目标服务：https://blast.ncbi.nlm.nih.gov/Blast.cgi", "Endpoint: https://blast.ncbi.nlm.nih.gov/Blast.cgi")]
+
+        activeTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let report = try await client.runOnline(
+                    queries: queries,
+                    database: database,
+                    params: params,
+                    settings: snapshotSettings,
+                    workspaceID: ownerAlignmentID,
+                    onLog: { [weak self] line in
+                        Task { @MainActor in self?.appendJobLog(line) }
+                    }
+                )
+                try Task.checkCancellation()
+                self.deliverBlastReport(report, queries: queries, ownerAlignmentID: ownerAlignmentID)
+            } catch {
+                self.finishJob()
+                if let bErr = error as? BlastError, bErr == .cancelled { return }
+                if !(error is CancellationError) {
+                    self.presentLocalizedError(error)
+                }
+            }
+        }
+    }
+
+    private func deliverBlastReport(_ report: BlastReport, queries: [SequenceRecord], ownerAlignmentID: UUID?) {
+        for q in report.queries {
+            if let sid = q.sourceSequenceID {
+                var single = report
+                single.queries = [q]
+                blastReportsBySequence[sid] = single
+            }
+        }
+        if let alnID = ownerAlignmentID {
+            blastReportsByAlignment[alnID] = report
+            selection = .alignment(alnID)
+            activeAlignmentTab = .blast
+        } else if let firstSeq = queries.first {
+            blastReportsBySequence[firstSeq.id] = report
+            selection = .sequence(firstSeq.id)
+        }
+        finishJob()
+        showToast(t(
+            "BLAST 完成：共检出 \(report.totalHitCount) 条命中",
+            "BLAST complete: \(report.totalHitCount) hits found"
+        ))
+    }
+
+    /// 将选中的 BLAST 命中（优先本地全长序列，在线则取最佳 HSP 对齐序列）导入为新多序列工作区
+    public func importBlastHitsAsWorkspace(hits: [BlastHit], query: BlastQueryResult, report: BlastReport) {
+        guard !hits.isEmpty else { return }
+        let seqType: SequenceType = report.program.databaseIsNucleic ? .dna : .protein
+        var imported: [SequenceRecord] = []
+
+        // 若源 Query 存在且类型一致，自动带入首行方便直接比对
+        if let qID = query.sourceSequenceID,
+           let qRec = sequence(for: qID),
+           qRec.type.isNucleic == seqType.isNucleic {
+            imported.append(qRec)
+        }
+
+        for hit in hits {
+            if let fullLocal = report.localSubjectFASTA[hit.accession] ?? report.localSubjectFASTA[hit.title] {
+                imported.append(SequenceRecord(name: hit.accession, description: hit.title, rawSequence: fullLocal, type: seqType))
+            } else if let bestHSP = hit.hsps.max(by: { $0.bitScore < $1.bitScore }) {
+                let ungapped = bestHSP.hseq.filter { $0 != "-" && !$0.isWhitespace }
+                if !ungapped.isEmpty {
+                    imported.append(SequenceRecord(name: hit.accession, description: hit.title, rawSequence: ungapped, type: seqType))
+                }
+            }
+        }
+        guard !imported.isEmpty else { return }
+        registerSequences(imported)
+        let wsName = "BLAST_\(query.queryTitle.prefix(20))_\(imported.count)seqs"
+        let ws = AlignmentResult.unalignedWorkspace(name: wsName, sequences: imported)
+        alignments.append(ws)
+        selection = .alignment(ws.id)
+        activeAlignmentTab = .editor
+        showToast(t("已导入 \(imported.count) 条 BLAST 命中序列至新工作区", "Imported \(imported.count) BLAST hits into new workspace"))
+    }
+
+    public func exportBlastSVG(query: BlastQueryResult) {
+        let svg = BlastSVGExporter.renderGraphicSummary(query: query)
+        let safe = query.queryTitle.replacingOccurrences(of: "/", with: "_")
+        saveText(svg, defaultName: "\(safe)_blast_graphic.svg", allowedExtensions: ["svg"])
+    }
+
+    public func exportBlastTSV(report: BlastReport) {
+        let tsv = BlastExporter.toTSV(queries: report.queries)
+        let safe = report.title.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: " ", with: "_")
+        saveText(tsv, defaultName: "\(safe).tsv", allowedExtensions: ["tsv"])
+    }
+
+    public func exportBlastPairwiseText(report: BlastReport) {
+        let txt = BlastExporter.toPairwiseText(queries: report.queries)
+        let safe = report.title.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: " ", with: "_")
+        saveText(txt, defaultName: "\(safe)_alignments.txt", allowedExtensions: ["txt"])
     }
 
     private func appendJobLog(_ line: String) {
@@ -956,6 +1516,7 @@ public final class AppViewModel: ObservableObject {
         isRunningJob = false
         activeAlignmentRunner = nil
         activeTreeRunner = nil
+        activeBlastRunner = nil
         activeTask = nil
     }
 
@@ -1024,6 +1585,50 @@ public final class AppViewModel: ObservableObject {
                 return
             default:
                 break
+            }
+        }
+        if let iprErr = error as? InterProError {
+            switch iprErr {
+            case .featureDisabled:
+                presentError(t(
+                    "在线 Domain 分析（EBI InterProScan）默认关闭。请先在「设置 (⌘,)」或 Domain 弹窗中手动开启后再执行。",
+                    "Online EBI InterProScan analysis is disabled by default. Enable it in Settings (⌘,) or the Domain dialog first."
+                ))
+                return
+            case .invalidEmail:
+                presentError(t(
+                    "EMBL-EBI InterProScan 接口要求填写有效的联系邮箱。请在设置或弹窗中输入您的邮箱地址。",
+                    "EMBL-EBI InterProScan requires a valid contact email address. Enter it in Settings or the dialog."
+                ))
+                return
+            case .batchLimitExceeded(let maxCount):
+                presentError(t(
+                    "单次在线提交上限为 \(maxCount) 条序列（遵循 EBI 公平使用限制）。更大批量请在超算端运行本地 InterProScan。",
+                    "Maximum \(maxCount) sequences per online run (EMBL-EBI fair-use policy). Use local/HPC InterProScan for larger batches."
+                ))
+                return
+            default:
+                presentError(iprErr.localizedDescription)
+                return
+            }
+        }
+        if let blastErr = error as? BlastError {
+            switch blastErr {
+            case .onlineDisabled:
+                presentError(t(
+                    "NCBI 在线 BLAST 默认关闭。请先在「设置 (⌘,)」或 BLAST 弹窗中手动开启后再提交。",
+                    "Online NCBI BLAST is disabled by default. Enable it in Settings (⌘,) or the BLAST dialog first."
+                ))
+                return
+            case .blastNotInstalled(let prog):
+                presentError(t(
+                    "未检测到本地 BLAST+ 程序（\(prog)）。请在「设置 (⌘,)」中配置 BLAST+ bin 目录，或安装 NCBI BLAST+（如 brew install blast / conda install -c bioconda blast）。",
+                    "Local BLAST+ executable '\(prog)' not found. Configure BLAST+ bin directory in Settings (⌘,) or install BLAST+."
+                ))
+                return
+            default:
+                presentError(blastErr.localizedDescription)
+                return
             }
         }
         presentError(error.localizedDescription)

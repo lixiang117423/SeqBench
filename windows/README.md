@@ -18,7 +18,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 ```
 
 安装包将生成于：
-- `windows/apps/desktop/src-tauri/target/release/bundle/nsis/SeqBench_0.5.6_x64-setup.exe`
-- `windows/apps/desktop/src-tauri/target/release/bundle/msi/SeqBench_0.5.6_x64_en-US.msi`
+- `windows/apps/desktop/src-tauri/target/release/bundle/nsis/SeqBench_0.5.7_x64-setup.exe`
+- `windows/apps/desktop/src-tauri/target/release/bundle/msi/SeqBench_0.5.7_x64_en-US.msi`
 
 也可直接在 GitHub Actions 手动触发 `.github/workflows/release.yml` 云端构建并下载安装包（或前往 GitHub Releases 直接下载）。

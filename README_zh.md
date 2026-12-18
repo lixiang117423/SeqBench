@@ -32,7 +32,7 @@ swift test
 bash scripts/build_dmg.sh
 
 # 打开生成的 DMG
-open build/SeqBench-0.5.6.dmg
+open build/SeqBench-0.5.7.dmg
 ```
 
 ### Windows 桌面版（Tauri v2 + React 19）

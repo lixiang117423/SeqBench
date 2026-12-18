@@ -82,6 +82,9 @@ struct AlignmentCanvasInteraction {
     var onOpenPasteSheet: (() -> Void)?
     var onOpenSingleSequence: ((Int) -> Void)?
     var onSetReferenceRow: ((Int) -> Void)?
+    /// 仅当用户在设置中开启 EBI InterProScan 时非空
+    var onRunInterPro: (() -> Void)? = nil
+    var onRunBlast: (() -> Void)? = nil
 }
 
 /// 高性能视口锁定 CoreText/CoreGraphics 多序列比对网格画布（恒定视口显存 + 严格 2D 裁剪 + 批量绘制，120 FPS 丝滑滚动）
@@ -323,6 +326,28 @@ private final class AlignmentScrollSizerView: NSView {
             menu.addItem(setRef)
         }
 
+        if canvas.interaction.onRunInterPro != nil || canvas.interaction.onRunBlast != nil {
+            menu.addItem(.separator())
+            if canvas.interaction.onRunBlast != nil {
+                let runBlast = NSMenuItem(
+                    title: lang.t("运行 BLAST 搜索（本地 / NCBI）...", "Run BLAST Search (Local / NCBI)..."),
+                    action: #selector(handleRunBlast(_:)),
+                    keyEquivalent: ""
+                )
+                runBlast.target = self
+                menu.addItem(runBlast)
+            }
+            if canvas.interaction.onRunInterPro != nil {
+                let runIpr = NSMenuItem(
+                    title: lang.t("Domain 分析 (EBI InterProScan)...", "Domain Analysis (EBI InterProScan)..."),
+                    action: #selector(handleRunInterPro(_:)),
+                    keyEquivalent: ""
+                )
+                runIpr.target = self
+                menu.addItem(runIpr)
+            }
+        }
+
         return menu
     }
 
@@ -354,6 +379,14 @@ private final class AlignmentScrollSizerView: NSView {
     @objc private func handleOpenSingle(_ sender: Any?) {
         guard let row = contextMenuRow else { return }
         canvasView?.interaction.onOpenSingleSequence?(row)
+    }
+
+    @objc private func handleRunInterPro(_ sender: Any?) {
+        canvasView?.interaction.onRunInterPro?()
+    }
+
+    @objc private func handleRunBlast(_ sender: Any?) {
+        canvasView?.interaction.onRunBlast?()
     }
 
     @objc private func handleSetRef(_ sender: Any?) {

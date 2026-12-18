@@ -7,6 +7,8 @@ public enum AlignmentWorkspaceTab: String, CaseIterable, Identifiable {
     case editor = "Editor"
     case matrix = "Matrix"
     case tree = "Tree"
+    case domains = "Domains"
+    case blast = "BLAST"
     case text = "Text"
 
     public var id: String { rawValue }
@@ -16,6 +18,8 @@ public enum AlignmentWorkspaceTab: String, CaseIterable, Identifiable {
         case .editor: return lang.t("编辑器", "Editor")
         case .matrix: return lang.t("相似度矩阵", "Matrix")
         case .tree: return lang.t("进化树", "Tree")
+        case .domains: return lang.t("结构域", "Domains")
+        case .blast: return "BLAST"
         case .text: return lang.t("纯文本", "Text")
         }
     }
@@ -98,6 +102,27 @@ struct AlignmentWorkspaceView: View {
         viewModel.latestTree(for: alignment.id)
     }
 
+    private var linkedInterProReport: InterProWorkspaceReport? {
+        viewModel.interProReportsByAlignment[alignment.id]
+    }
+
+    private var linkedBlastReport: BlastReport? {
+        viewModel.blastReportsByAlignment[alignment.id]
+    }
+
+    /// 默认保持原 4 标签页整洁；开启结构域或产生 BLAST 结果后自动显示对应标签页
+    private var visibleTabs: [AlignmentWorkspaceTab] {
+        var tabs: [AlignmentWorkspaceTab] = [.editor, .matrix, .tree]
+        if viewModel.interProSettings.isEnabled || linkedInterProReport != nil {
+            tabs.append(.domains)
+        }
+        if linkedBlastReport != nil {
+            tabs.append(.blast)
+        }
+        tabs.append(.text)
+        return tabs
+    }
+
     var body: some View {
         tabBody
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -130,6 +155,11 @@ struct AlignmentWorkspaceView: View {
             .onChange(of: searchMode) { _, _ in
                 runSearch(autoScroll: true)
             }
+            .onChange(of: viewModel.interProSettings.isEnabled) { _, enabled in
+                if !enabled && viewModel.activeAlignmentTab == .domains && linkedInterProReport == nil {
+                    viewModel.activeAlignmentTab = .editor
+                }
+            }
     }
 
     // MARK: - 悬浮 Liquid Glass 头部（零实色灰条，零侧栏台阶缝隙）
@@ -140,7 +170,7 @@ struct AlignmentWorkspaceView: View {
             SeqGlassContainer(spacing: 10) {
                 HStack(spacing: 10) {
                     HStack(spacing: 2) {
-                        ForEach(AlignmentWorkspaceTab.allCases) { tab in
+                        ForEach(visibleTabs) { tab in
                             let isActive = (viewModel.activeAlignmentTab == tab)
                             Button {
                                 withAnimation(.easeOut(duration: 0.16)) {
@@ -152,7 +182,9 @@ struct AlignmentWorkspaceView: View {
                                         .font(.system(size: 12.5, weight: .semibold))
                                     Text(tab.localizedName(viewModel.language))
                                         .font(.system(size: 13.5, weight: isActive ? .semibold : .medium))
-                                    if tab == .tree, linkedTree != nil {
+                                    if (tab == .tree && linkedTree != nil)
+                                        || (tab == .domains && linkedInterProReport != nil)
+                                        || (tab == .blast && linkedBlastReport != nil) {
                                         Circle()
                                             .fill(Color.green)
                                             .frame(width: 7, height: 7)
@@ -383,6 +415,26 @@ struct AlignmentWorkspaceView: View {
                 .controlSize(.regular)
                 .disabled(alignment.sequences.count < 3 || viewModel.isRunningJob)
 
+                Button {
+                    viewModel.openInterProDialog(forAlignment: alignment.id)
+                } label: {
+                    Label(viewModel.t("结构域", "Domains"), systemImage: "puzzlepiece.extension")
+                }
+                .controlSize(.regular)
+                .disabled(alignment.sequences.isEmpty || viewModel.isRunningJob)
+                .help(viewModel.interProSettings.isEnabled
+                      ? viewModel.t("运行 EBI InterProScan 在线 Domain 分析", "Run EBI InterProScan Online Domain Analysis")
+                      : viewModel.t("EBI InterProScan 在线 Domain 分析（默认关闭，点击可手动开启）", "EBI InterProScan Online Domain Analysis (Disabled by default; click to opt in)"))
+
+                Button {
+                    viewModel.openBlastDialog(forAlignment: alignment.id)
+                } label: {
+                    Label("BLAST", systemImage: "bolt.horizontal.circle")
+                }
+                .controlSize(.regular)
+                .disabled(alignment.sequences.isEmpty || viewModel.isRunningJob)
+                .help(viewModel.t("运行本地（选序列/本地库）或 NCBI 在线 BLAST", "Run Local or Online NCBI BLAST"))
+
                 Divider().frame(height: 16)
 
                 Toggle(isOn: $viewModel.alignmentConfig.useDotsForMatches) {
@@ -551,6 +603,12 @@ struct AlignmentWorkspaceView: View {
                             let name = activeAlignment.sequences[row].name
                             viewModel.showToast(viewModel.t("已设为参考序列：\(name)", "Reference row set: \(name)"))
                         }
+                    },
+                    onRunInterPro: viewModel.interProSettings.isEnabled ? {
+                        viewModel.openInterProDialog(forAlignment: alignment.id)
+                    } : nil,
+                    onRunBlast: {
+                        viewModel.openBlastDialog(forAlignment: alignment.id)
                     }
                 )
             )
@@ -558,6 +616,43 @@ struct AlignmentWorkspaceView: View {
             PairwiseMatrixView(viewModel: viewModel, alignment: activeAlignment)
         case .tree:
             embeddedTreeTab
+        case .domains:
+            InterProDomainView(
+                viewModel: viewModel,
+                analyses: linkedInterProReport?.analyses ?? [],
+                title: alignment.name,
+                onRunAgain: {
+                    viewModel.openInterProDialog(forAlignment: alignment.id)
+                },
+                onJumpToRange: { seqID, range in
+                    if let row = alignment.sequences.firstIndex(where: { $0.id == seqID }) {
+                        let colLo = max(0, range.lowerBound - 1)
+                        let colHi = max(colLo, min(activeAlignment.alignmentLength - 1, range.upperBound - 1))
+                        viewModel.selectedAlignmentRows = [row]
+                        viewModel.selectedAlignmentColRange = colLo...colHi
+                        viewModel.activeSearchRow = row
+                        viewModel.activeAlignmentTab = .editor
+                    }
+                }
+            )
+        case .blast:
+            BlastResultsView(
+                viewModel: viewModel,
+                report: linkedBlastReport,
+                onRunAgain: {
+                    viewModel.openBlastDialog(forAlignment: alignment.id)
+                },
+                onJumpToQueryRange: { seqID, range in
+                    if let row = alignment.sequences.firstIndex(where: { $0.id == seqID }) {
+                        let colLo = max(0, range.lowerBound - 1)
+                        let colHi = max(colLo, min(activeAlignment.alignmentLength - 1, range.upperBound - 1))
+                        viewModel.selectedAlignmentRows = [row]
+                        viewModel.selectedAlignmentColRange = colLo...colHi
+                        viewModel.activeSearchRow = row
+                        viewModel.activeAlignmentTab = .editor
+                    }
+                }
+            )
         case .text:
             textExportTab
         }
@@ -790,6 +885,8 @@ struct AlignmentWorkspaceView: View {
         case .editor: return "square.grid.3x3"
         case .matrix: return "tablecells"
         case .tree: return "point.3.connected.trianglepath.dotted"
+        case .domains: return "puzzlepiece.extension"
+        case .blast: return "bolt.horizontal.circle"
         case .text: return "doc.plaintext"
         }
     }

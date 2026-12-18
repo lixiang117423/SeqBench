@@ -41,6 +41,82 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
             }
 
+            Section(viewModel.t("在线 Domain 分析（EBI InterProScan）", "Online Domain Analysis (EBI InterProScan)")) {
+                Toggle(
+                    viewModel.t("启用 EBI InterProScan 在线结构域分析", "Enable Online EBI InterProScan Domain Analysis"),
+                    isOn: $viewModel.interProSettings.isEnabled
+                )
+                Text(viewModel.t(
+                    "默认关闭以保护未发表序列隐私。开启后，仅在您手动点击「Domain 分析」并确认提交时，才会将所选序列经 HTTPS 发送至 EMBL-EBI 公共服务器（结果在 EBI 暂存约 7 天）。未发表的保密序列请谨慎使用。",
+                    "Disabled by default to protect unpublished sequences. When enabled, sequences are only uploaded over HTTPS to EMBL-EBI (retained ~7 days) when you manually submit a Domain Analysis job."
+                ))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+                if viewModel.interProSettings.isEnabled {
+                    HStack(spacing: 8) {
+                        Text(viewModel.t("EBI 联系邮箱：", "EBI Email:"))
+                            .frame(width: 100, alignment: .leading)
+                        TextField("", text: $viewModel.interProSettings.email, prompt: Text(viewModel.t("可选（留空自动使用 SeqBench 默认标识邮箱）", "Optional (auto-uses SeqBench default client email)")))
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                        Image(systemName: viewModel.interProSettings.isEmailEmptyOrValid ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                            .foregroundStyle(viewModel.interProSettings.isEmailEmptyOrValid ? .green : .orange)
+                            .help(viewModel.interProSettings.isEmailEmptyOrValid
+                                  ? viewModel.t("就绪（留空时自动使用 SeqBench 默认标识邮箱）", "Ready (uses default client email if blank)")
+                                  : viewModel.t("邮箱格式无效，请修正或留空", "Invalid email format; fix or leave blank"))
+                    }
+
+                    HStack(spacing: 8) {
+                        Text(viewModel.t("默认数据库预设：", "Default DBs:"))
+                            .frame(width: 100, alignment: .leading)
+                        Button(viewModel.t("常用 8 核心库（推荐）", "Core 8 DBs (Fast)")) {
+                            viewModel.interProSettings.selectedApplications = InterProDatabaseOption.corePresetIDs
+                        }
+                        .controlSize(.small)
+                        Button(viewModel.t("全部 24 库", "All 24 DBs")) {
+                            viewModel.interProSettings.selectedApplications = InterProDatabaseOption.allIDs
+                        }
+                        .controlSize(.small)
+                        Spacer()
+                        Text(viewModel.t(
+                            "已选 \(viewModel.interProSettings.selectedApplications.count) / 24",
+                            "\(viewModel.interProSettings.selectedApplications.count) / 24 selected"
+                        ))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    }
+
+                    HStack(spacing: 16) {
+                        Toggle(viewModel.t("返回 GO 注释", "Include GO Terms"), isOn: $viewModel.interProSettings.includeGOTerms)
+                        Toggle(viewModel.t("返回通路注释", "Include Pathways"), isOn: $viewModel.interProSettings.includePathways)
+                    }
+                }
+            }
+
+            Section(viewModel.t("在线 NCBI BLAST（默认关闭，本地 BLAST 免开启）", "Online NCBI BLAST (Opt-In; Local BLAST Always Ready)")) {
+                Toggle(
+                    viewModel.t("启用 NCBI 在线 BLAST (blast.ncbi.nlm.nih.gov)", "Enable Online NCBI BLAST (blast.ncbi.nlm.nih.gov)"),
+                    isOn: $viewModel.blastSettings.isOnlineEnabled
+                )
+                Text(viewModel.t(
+                    "本地 BLAST（选序列做库或本地数据库）完全离线、随时可用；NCBI 在线 BLAST 默认关闭，开启后仅在您手动提交时将 Query 序列经 HTTPS 发送至 NCBI 服务器。",
+                    "Local BLAST (selected sequences or local DB) is 100% offline and always ready. Online NCBI BLAST is disabled by default and only uploads queries when you explicitly submit."
+                ))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+                if viewModel.blastSettings.isOnlineEnabled {
+                    HStack(spacing: 8) {
+                        Text(viewModel.t("NCBI 联系邮箱：", "NCBI Email:"))
+                            .frame(width: 100, alignment: .leading)
+                        TextField("", text: $viewModel.blastSettings.email, prompt: Text("optional: researcher@institution.edu"))
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                    }
+                }
+            }
+
             Section(viewModel.t("外部生信命令行工具", "External Bioinformatics Binaries")) {
                 toolRow(
                     title: "MAFFT",
@@ -77,6 +153,11 @@ struct SettingsView: View {
                     path: $viewModel.toolPaths.raxmlNGPath,
                     status: viewModel.toolStatuses.first { $0.name == "RAxML-NG" }
                 )
+                toolRow(
+                    title: "BLAST+ (bin dir: blastn / blastp / makeblastdb)",
+                    path: $viewModel.toolPaths.blastBinDir,
+                    status: viewModel.toolStatuses.first { $0.name == "BLAST+" }
+                )
             }
 
             Section {
@@ -99,7 +180,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 600, height: 640)
+        .frame(width: 620, height: 700)
         .onAppear {
             viewModel.refreshToolStatuses()
         }

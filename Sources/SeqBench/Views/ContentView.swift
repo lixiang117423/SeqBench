@@ -104,6 +104,14 @@ struct ContentView: View {
                     .disabled(viewModel.alignments.isEmpty || viewModel.isRunningJob)
                     .help(viewModel.t("构建系统发育树 (⌘⇧T)", "Build Phylogenetic Tree (⌘⇧T)"))
 
+                    Button {
+                        viewModel.openBlastDialog()
+                    } label: {
+                        Label("BLAST", systemImage: "bolt.horizontal.circle")
+                    }
+                    .disabled(viewModel.sequences.isEmpty || viewModel.isRunningJob)
+                    .help(viewModel.t("运行本地或 NCBI 在线 BLAST 搜索", "Run Local or Online NCBI BLAST Search"))
+
                     Menu {
                         ForEach(AppLanguage.allCases) { lang in
                             Button {
@@ -153,6 +161,12 @@ struct ContentView: View {
         }
         .sheet(isPresented: $viewModel.showTreeSheet) {
             RunTreeSheet(viewModel: viewModel)
+        }
+        .sheet(isPresented: $viewModel.showInterProSheet) {
+            RunInterProSheet(viewModel: viewModel)
+        }
+        .sheet(isPresented: $viewModel.showBlastSheet) {
+            RunBlastSheet(viewModel: viewModel)
         }
         .alert("SeqBench", isPresented: $viewModel.showAlert) {
             Button(viewModel.t("确定", "OK"), role: .cancel) {}

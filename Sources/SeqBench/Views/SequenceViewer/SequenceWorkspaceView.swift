@@ -22,24 +22,68 @@ struct SequenceWorkspaceView: View {
     @State private var searchRevComp: Bool = true
     @State private var searchHits: [SearchHit] = []
     @State private var activeHitIndex: Int = 0
+    @State private var activeSubTab: Int = 0
+
+    private var domainAnalysis: InterProSequenceAnalysis? {
+        viewModel.interProAnalysesBySequence[record.id]
+    }
+
+    private var blastReport: BlastReport? {
+        viewModel.blastReportsBySequence[record.id]
+    }
 
     var body: some View {
-        SequenceCanvasView(
-            record: record,
-            config: viewModel.sequenceConfig,
-            searchHits: searchHits,
-            activeHitIndex: activeHitIndex,
-            selectionRange: $viewModel.sequenceSelectionRange,
-            scrollToPosition: viewModel.sequenceScrollToPosition,
-            language: viewModel.language,
-            onCopyText: { text, toast in
-                viewModel.copyToPasteboard(text)
-                viewModel.showToast(toast)
-            },
-            onPasteClipboard: {
-                viewModel.pasteFromClipboard()
+        Group {
+            if activeSubTab == 1 && (viewModel.interProSettings.isEnabled || domainAnalysis != nil) {
+                InterProDomainView(
+                    viewModel: viewModel,
+                    analyses: domainAnalysis.map { [$0] } ?? [],
+                    title: record.name,
+                    onRunAgain: {
+                        viewModel.openInterProDialog(forSequence: record.id)
+                    },
+                    onJumpToRange: { _, range in
+                        activeSubTab = 0
+                        let lo = min(record.length, max(1, range.lowerBound))
+                        let hi = min(record.length, max(lo, range.upperBound))
+                        viewModel.sequenceSelectionRange = lo...hi
+                        viewModel.sequenceScrollToPosition = lo
+                    }
+                )
+            } else if activeSubTab == 2 && blastReport != nil {
+                BlastResultsView(
+                    viewModel: viewModel,
+                    report: blastReport,
+                    onRunAgain: {
+                        viewModel.openBlastDialog(forSequence: record.id)
+                    },
+                    onJumpToQueryRange: { _, range in
+                        activeSubTab = 0
+                        let lo = min(record.length, max(1, range.lowerBound))
+                        let hi = min(record.length, max(lo, range.upperBound))
+                        viewModel.sequenceSelectionRange = lo...hi
+                        viewModel.sequenceScrollToPosition = lo
+                    }
+                )
+            } else {
+                SequenceCanvasView(
+                    record: record,
+                    config: viewModel.sequenceConfig,
+                    searchHits: searchHits,
+                    activeHitIndex: activeHitIndex,
+                    selectionRange: $viewModel.sequenceSelectionRange,
+                    scrollToPosition: viewModel.sequenceScrollToPosition,
+                    language: viewModel.language,
+                    onCopyText: { text, toast in
+                        viewModel.copyToPasteboard(text)
+                        viewModel.showToast(toast)
+                    },
+                    onPasteClipboard: {
+                        viewModel.pasteFromClipboard()
+                    }
+                )
             }
-        )
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: 10) {
                 HStack(spacing: 4) {
@@ -113,6 +157,41 @@ struct SequenceWorkspaceView: View {
                     .controlSize(.regular)
                 }
 
+                if viewModel.interProSettings.isEnabled || domainAnalysis != nil || blastReport != nil {
+                    Picker("", selection: $activeSubTab) {
+                        Text(viewModel.t("序列", "Sequence")).tag(0)
+                        if viewModel.interProSettings.isEnabled || domainAnalysis != nil {
+                            Text(viewModel.t("结构域", "Domains")).tag(1)
+                        }
+                        if blastReport != nil {
+                            Text("BLAST").tag(2)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: blastReport != nil ? 190 : 126)
+                }
+
+                Button {
+                    viewModel.openBlastDialog(forSequence: record.id)
+                } label: {
+                    Label("BLAST", systemImage: "bolt.horizontal.circle")
+                }
+                .controlSize(.regular)
+                .disabled(viewModel.isRunningJob)
+                .help(viewModel.t("运行本地或 NCBI 在线 BLAST 搜索", "Run Local or Online NCBI BLAST Search"))
+
+                Button {
+                    viewModel.openInterProDialog(forSequence: record.id)
+                } label: {
+                    Label(viewModel.t("结构域", "Domains"), systemImage: "puzzlepiece.extension")
+                }
+                .controlSize(.regular)
+                .disabled(viewModel.isRunningJob)
+                .help(viewModel.interProSettings.isEnabled
+                      ? viewModel.t("运行 EBI InterProScan 在线 Domain 分析", "Run EBI InterProScan Online Domain Analysis")
+                      : viewModel.t("EBI InterProScan 在线 Domain 分析（默认关闭，点击可手动开启）", "EBI InterProScan Online Domain Analysis (Disabled by default; click to opt in)"))
+
                 Button {
                     viewModel.openAlignmentDialog()
                 } label: {
@@ -184,7 +263,18 @@ struct SequenceWorkspaceView: View {
         .onChange(of: record.id) { _, _ in
             viewModel.sequenceSelectionRange = nil
             searchHits = []
+            activeSubTab = 0
             viewModel.recomputeSequenceORFs(for: record)
+        }
+        .onChange(of: domainAnalysis?.id) { _, newID in
+            if newID != nil {
+                activeSubTab = 1
+            }
+        }
+        .onChange(of: blastReport?.id) { _, newID in
+            if newID != nil {
+                activeSubTab = 2
+            }
         }
         .onChange(of: viewModel.sequenceConfig.geneticCode) { _, _ in
             viewModel.recomputeSequenceORFs(for: record)
